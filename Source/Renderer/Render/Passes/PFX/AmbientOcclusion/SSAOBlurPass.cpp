@@ -7,6 +7,8 @@
 #include "RenderGraph/RenderContext.h"
 #include "RenderGraph/RenderPassBuilder.h"
 
+#include "RHI/ResourceBarrier.h"
+
 namespace render
 {
 	using namespace DirectX;
@@ -84,6 +86,13 @@ namespace render
 		{
             GPU_SCOPED_EVENT(commandList, "SSAO Blur Pass", 3);
 
+			std::shared_ptr<rhi::Texture> aoTarget = context.GetTexture(_data.AOTarget);
+			std::shared_ptr<rhi::Texture> tempTarget = context.GetTexture(_data.TempBlurTarget);
+
+			// The render graph keeps both textures writable during the pass, but each blur direction samples one of them
+			rhi::TextureBarrier aoBarrier = { aoTarget, rhi::ResourceState::UnorderedAccess, rhi::ResourceState::AllShaderResource };
+			commandList->TransitionBarriers({ aoBarrier });
+
 			commandList->SetComputePipelineState(_SSAOBlurHorizonralPipeline.get());
 
 			PassConstants passCB =
@@ -105,6 +114,10 @@ namespace render
 
 			commandList->Dispatch(xThreadGroups, yThreadGroups);
 
+			aoBarrier = { aoTarget, rhi::ResourceState::AllShaderResource, rhi::ResourceState::UnorderedAccess };
+			rhi::TextureBarrier tempBarrier = { tempTarget, rhi::ResourceState::UnorderedAccess, rhi::ResourceState::AllShaderResource };
+			commandList->TransitionBarriers({ aoBarrier, tempBarrier });
+
 			commandList->SetComputePipelineState(_SSAOBlurVerticalPipeline.get());
 
 			passCB.InputTextureIndex = context.GetBindlessIndex(_data.TempBlurTarget, rhi::ResourceViewType::SRV);
@@ -113,6 +126,9 @@ namespace render
 			commandList->SetComputeConstants(1, 7, &passCB);
 
 			commandList->Dispatch(xThreadGroups, yThreadGroups);
+
+			tempBarrier = { tempTarget, rhi::ResourceState::AllShaderResource, rhi::ResourceState::UnorderedAccess };
+			commandList->TransitionBarriers({ tempBarrier });
 		}
 
 		commandList->Close();

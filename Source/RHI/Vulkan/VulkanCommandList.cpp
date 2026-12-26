@@ -3,7 +3,9 @@
 
 #include "VulkanCommandList.h"
 
+#include "VulkanBuffer.h"
 #include "VulkanCommandQueue.h"
+#include "VulkanCommandSignature.h"
 #include "VulkanDescriptorHeap.h"
 #include "VulkanDevice.h"
 #include "VulkanHelpers.h"
@@ -209,6 +211,18 @@ namespace rhi::vulkan
         const vk::Result beginResult = _commandBuffer.begin(beginInfo);
         VK_CHECK(beginResult, "Failed to begin command buffer");
 
+        // The work of separate ExecuteCommandLists calls never overlaps in D3D12, so the render graph adds no barrier between
+        // passes that use a resource in the same state, e.g. two compute passes writing one UAV. Vulkan orders nothing across
+        // submissions on its own, so every command list waits for the writes of everything submitted before it
+        const vk::MemoryBarrier2 submissionBarrier =
+        {
+            .srcStageMask  = vk::PipelineStageFlagBits2::eAllCommands,
+            .srcAccessMask = vk::AccessFlagBits2::eMemoryWrite,
+            .dstStageMask  = vk::PipelineStageFlagBits2::eAllCommands,
+            .dstAccessMask = vk::AccessFlagBits2::eMemoryRead | vk::AccessFlagBits2::eMemoryWrite
+        };
+        _commandBuffer.pipelineBarrier2({ .memoryBarrierCount = 1, .pMemoryBarriers = &submissionBarrier });
+
         _boundDescriptorHeap = nullptr;
         _graphicsPipelineLayout = nullptr;
         _computePipelineLayout = nullptr;
@@ -308,7 +322,14 @@ namespace rhi::vulkan
                 continue;
             }
 
-			const ResourceStateInfo before = GetVkResourceStateInfo(barrier.BeforeState, false);
+            auto* vulkanBuffer = static_cast<VulkanBuffer*>(buffer.get());
+            const bool isZeroed = std::exchange(vulkanBuffer->_needsZeroing, false);
+            if (isZeroed)
+            {
+                _commandBuffer.fillBuffer(vulkanBuffer->_buffer, 0, vk::WholeSize, 0);
+            }
+
+			const ResourceStateInfo before = GetVkResourceStateInfo(isZeroed ? ResourceState::CopyDest : barrier.BeforeState, false);
 			const ResourceStateInfo after = GetVkResourceStateInfo(barrier.AfterState, false);
 
 			bufferBarriers.push_back(
@@ -449,7 +470,24 @@ namespace rhi::vulkan
         _commandBuffer.pipelineBarrier2(dependencyInfo);
     }
 
-    void VulkanCommandList::CopyBuffer(std::shared_ptr<Buffer>, std::shared_ptr<Buffer>)                                                              { NOT_IMPLEMENTED(); }
+    void VulkanCommandList::CopyBuffer(std::shared_ptr<Buffer> sourceResource, std::shared_ptr<Buffer> destinationResource)
+    {
+        EndRendering();
+
+        static_cast<VulkanBuffer*>(destinationResource.get())->_needsZeroing = false;
+
+        const vk::BufferCopy region =
+        {
+            .srcOffset = 0,
+            .dstOffset = 0,
+            .size = std::min<vk::DeviceSize>(sourceResource->GetSize(), destinationResource->GetSize())
+        };
+
+        _commandBuffer.copyBuffer(VulkanCast<vk::Buffer>(sourceResource->GetNative()),
+                                  VulkanCast<vk::Buffer>(destinationResource->GetNative()),
+                                  region);
+    }
+
     void VulkanCommandList::CopyBufferRegion(std::shared_ptr<Buffer>, std::shared_ptr<Buffer>, uint32_t, uint32_t, uint32_t)                          { NOT_IMPLEMENTED(); }
     void VulkanCommandList::CopyTextureRegion(std::shared_ptr<Texture>, std::shared_ptr<Texture>, uint32_t, uint32_t, uint32_t)                       { NOT_IMPLEMENTED(); }
 
@@ -602,6 +640,8 @@ namespace rhi::vulkan
         EndRendering();
 
         FAIL(intermediateBuffer->GetSize() >= numBytes, "Intermediate buffer is too small for the upload.");
+
+        static_cast<VulkanBuffer*>(destinationBuffer.get())->_needsZeroing = false;
 
         std::uint8_t* mappedData = intermediateBuffer->Map<std::uint8_t>();
         memcpy(mappedData, data, numBytes);
@@ -864,7 +904,25 @@ namespace rhi::vulkan
         EndRendering();
 		_commandBuffer.dispatch(xThreadGroupsCount, yThreadGroupsCount, zThreadGroupsCount);
     }
-    void VulkanCommandList::ExecuteIndirect(rhi::CommandSignature*, std::uint32_t, std::shared_ptr<Buffer>, std::shared_ptr<Buffer>, std::uint32_t, std::uint32_t) { NOT_IMPLEMENTED(); }
+
+    void VulkanCommandList::ExecuteIndirect(rhi::CommandSignature* commandSignature, std::uint32_t maxCommandCount, std::shared_ptr<Buffer> argumentBuffer, std::shared_ptr<Buffer> countBuffer, std::uint32_t argumentBufferOffset, std::uint32_t)
+    {
+        if (countBuffer)
+        {
+            // TODO: Vulkan has no core indirect dispatch that reads the number of commands from a buffer
+            NOT_IMPLEMENTED();
+            return;
+        }
+
+        EndRendering();
+
+        const vk::Buffer arguments = VulkanCast<vk::Buffer>(argumentBuffer->GetNative());
+        const vk::DeviceSize stride = static_cast<VulkanCommandSignature*>(commandSignature)->GetStride();
+        for (std::uint32_t i = 0; i < maxCommandCount; ++i)
+        {
+            _commandBuffer.dispatchIndirect(arguments, argumentBufferOffset + i * stride);
+        }
+    }
 
     void VulkanCommandList::SetDescriptorHeaps(rhi::DescriptorHeap* descriptorHeap)
     {

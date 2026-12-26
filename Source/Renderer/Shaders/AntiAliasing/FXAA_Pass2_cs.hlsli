@@ -46,7 +46,7 @@ void main(uint3 Gid : SV_GroupID, uint GI : SV_GroupIndex, uint3 GTid : SV_Group
 {
     Texture2D<float> Luma           = ResourceDescriptorHeap[PassCB.LumaTextureIndex];
     ByteAddressBuffer WorkQueue     = ResourceDescriptorHeap[PassCB.WorkQueueBufferIndex];
-    Buffer<uint> ColorQueue         = ResourceDescriptorHeap[PassCB.ColorQueueBufferIndex];
+    StructuredBuffer<uint> ColorQueue = ResourceDescriptorHeap[PassCB.ColorQueueBufferIndex];
 
     RWTexture2D<float3> DstColor    = ResourceDescriptorHeap[PassCB.OutputTextureIndex];
     

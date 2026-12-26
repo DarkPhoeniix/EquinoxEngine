@@ -41,6 +41,7 @@ namespace rhi::vulkan
         void* GetNative() const override;
 
     private:
+        friend class VulkanCommandList;
         friend class VulkanDevice;
 
         VulkanBuffer(rhi::Device* device, VmaAllocator allocator, const rhi::BufferDescription& description, ResourceState initialState = ResourceState::Common, const std::string& name = "");
@@ -56,6 +57,7 @@ namespace rhi::vulkan
         ResourceID    _ID;
         ResourceState _initialState;
         ResourceState _currentState;
+        bool          _needsZeroing = false; // true until the first barrier of a GPU writable buffer, which clears it
 
         std::uint32_t _uavCounterOffset;
 

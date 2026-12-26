@@ -38,7 +38,8 @@ void main(uint3 DTid : SV_DispatchThreadID)
     StructuredBuffer<LightDesc> LightsBuffer    = ResourceDescriptorHeap[FrameCB.LightsBufferIndex];
     
     // Setup surface
-    Surface surface;
+    // Zero initialized, so fields a light type does not set (e.g. ToLight of directional lights) are never undefined
+    Surface surface = (Surface)0;
     uint3 textureLocation = uint3(DTid.xy, 0);
     float depth = DepthTexture.Load(textureLocation);
     surface.Position = ReconstructPosW(depth, DTid.xy, FrameCB.WindowSize, FrameCB.InvProjection, FrameCB.InvView);
@@ -55,9 +56,6 @@ void main(uint3 DTid : SV_DispatchThreadID)
         float3 F0 = float3(0.04f, 0.04f, 0.04f);
         // Metallic factor
         F0 = lerp(F0, surface.Albedo, surface.Metallic);
-        float3 kS = max(0.0f, FresnelSchlick(surface, F0));
-        float3 kD = 1.0 - kS;
-        kD *= 1.0 - surface.Metallic;
         
         for (int i = 0; i < FrameCB.LightsNum; ++i)
         {
@@ -69,6 +67,9 @@ void main(uint3 DTid : SV_DispatchThreadID)
             // PBR - BRDF
             // (F * G * D) / (4 * NdotL * NdotV)
             float3 F = FresnelSchlick(surface, F0);
+            // Depends on NdotH of the current light, so it can't be computed before the loop
+            float3 kS = max(0.0f, F);
+            float3 kD = (1.0 - kS) * (1.0 - surface.Metallic);
             float G = GeometrySmith(surface);
             float D = CalculateSpecular(surface);
             
@@ -80,8 +81,12 @@ void main(uint3 DTid : SV_DispatchThreadID)
             
             float3 lightingModel = surfaceColor * lightAttenuation + surface.Emission;
             
-            float shadowAttenuation = CalculateShadowAttenuation_PCF3x3(light, surface);
-            lightingModel *= (LightsBuffer[i].CastShadows != 0) ? shadowAttenuation : 1.0f;
+            // A light without shadows may have no valid shadow map, so it must not be sampled
+            [branch]
+            if (light.CastShadows != 0)
+            {
+                lightingModel *= CalculateShadowAttenuation_PCF3x3(light, surface);
+            }
             
             surface.FinalColor += float4(lightingModel, 0.0f);
         }

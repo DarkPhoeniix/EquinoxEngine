@@ -77,6 +77,9 @@ namespace rhi::vulkan
         _buffer = buffer;
         _mappedData = allocatedInfo.pMappedData;
 
+        // Passes that accumulate into a buffer (e.g. the average luminance) rely on new D3D12 resources reading as zero
+        _needsZeroing = description.Usage == ResourceUsage::Default && HasFlag(description.Flags, ResourceFlags::AllowUnorderedAccess);
+
         SetVulkanName(VulkanCast<vk::Device>(_device->GetNative()), _buffer, name);
     }
 
@@ -105,6 +108,7 @@ namespace rhi::vulkan
         , _ID(std::move(other._ID))
         , _initialState(other._initialState)
         , _currentState(other._currentState)
+        , _needsZeroing(other._needsZeroing)
         , _uavCounterOffset(other._uavCounterOffset)
         , _device(other._device)
 #if ENABLE_DEBUG_NAMES
@@ -134,6 +138,7 @@ namespace rhi::vulkan
             _ID              = std::move(other._ID);
             _initialState    = other._initialState;
             _currentState    = other._currentState;
+            _needsZeroing    = other._needsZeroing;
             _uavCounterOffset = other._uavCounterOffset;
             _device          = other._device;
 #if ENABLE_DEBUG_NAMES

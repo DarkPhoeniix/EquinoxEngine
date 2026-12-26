@@ -43,7 +43,7 @@ void main(uint3 Gid : SV_GroupID, uint GI : SV_GroupIndex, uint3 GTid : SV_Group
 
     RWByteAddressBuffer WorkCount   = ResourceDescriptorHeap[PassCB.WorkCountBufferIndex];
     RWByteAddressBuffer WorkQueue   = ResourceDescriptorHeap[PassCB.WorkQueueBufferIndex];
-    RWBuffer<uint> ColorQueue       = ResourceDescriptorHeap[PassCB.ColorQueueBufferIndex];
+    RWStructuredBuffer<uint> ColorQueue = ResourceDescriptorHeap[PassCB.ColorQueueBufferIndex];
     RWTexture2D<float> Luma         = ResourceDescriptorHeap[PassCB.LumaTextureIndex];
     
     uint2 PixelCoord = DTid.xy + PassCB.StartPixel;

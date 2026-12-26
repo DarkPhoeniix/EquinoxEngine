@@ -160,8 +160,10 @@ namespace render
 
 			std::shared_ptr<rhi::Buffer> indirectArgs = context.GetBuffer(_data.IndirectParams);
 			std::shared_ptr<rhi::Buffer> workQueue = context.GetBuffer(_data.WorkQueue);
+			std::shared_ptr<rhi::Buffer> colorQueue = context.GetBuffer(_data.ColorQueue);
 			std::shared_ptr<rhi::Buffer> workCounters = context.GetBuffer(_data.WorkCounters);
 			std::shared_ptr<rhi::Texture> target = context.GetTexture(_data.Target);
+			std::shared_ptr<rhi::Texture> luma = context.GetTexture(_data.LumaBuffer);
 
 			rhi::BufferBarrier indirectArgsBarrier = { indirectArgs, rhi::ResourceState::IndirectArgument, rhi::ResourceState::CopyDest };
 			commandList->TransitionBarriers({ indirectArgsBarrier });
@@ -177,8 +179,14 @@ namespace render
 				{
 					// Pass 1 begin
 
+					// Pass 1 reads the target and fills the luma texture and the queues. Pass 2 does the opposite. The render graph
+					// expects all of them to be writable before and after the pass
+
 					indirectArgsBarrier = { indirectArgs, rhi::ResourceState::IndirectArgument, rhi::ResourceState::UnorderedAccess };
 					commandList->TransitionBarriers({ indirectArgsBarrier });
+
+					rhi::TextureBarrier targetReadBarrier = { target, rhi::ResourceState::UnorderedAccess, rhi::ResourceState::AllShaderResource };
+					commandList->TransitionBarriers({ targetReadBarrier });
 
 					commandList->SetComputePipelineState(_FXAA_Pass1_Pipeline.get());
 
@@ -197,9 +205,9 @@ namespace render
 						.StartPixel = { xStartPixel, yStartPixel },
 						.LastQueueIndex = lastQueueIndex,
 						.InputTextureIndex = context.GetBindlessIndex(_data.Target, rhi::ResourceViewType::SRV),
-						.WorkCountBufferIndex = context.GetBindlessIndex(_data.WorkCounters, rhi::ResourceViewType::SRV),
-						.WorkQueueBufferIndex = context.GetBindlessIndex(_data.WorkQueue, rhi::ResourceViewType::SRV),
-						.ColorQueueBufferIndex = context.GetBindlessIndex(_data.ColorQueue, rhi::ResourceViewType::SRV),
+						.WorkCountBufferIndex = context.GetBindlessIndex(_data.WorkCounters, rhi::ResourceViewType::UAV),
+						.WorkQueueBufferIndex = context.GetBindlessIndex(_data.WorkQueue, rhi::ResourceViewType::UAV),
+						.ColorQueueBufferIndex = context.GetBindlessIndex(_data.ColorQueue, rhi::ResourceViewType::UAV),
 						.LumaTextureIndex = context.GetBindlessIndex(_data.LumaBuffer, rhi::ResourceViewType::UAV)
 					};
 					commandList->SetComputeCBV(0, context.GetFrameBuffer());
@@ -236,7 +244,13 @@ namespace render
 					// Pass 2 begin
 
 					indirectArgsBarrier = { indirectArgs, rhi::ResourceState::UnorderedAccess, rhi::ResourceState::IndirectArgument };
-					commandList->TransitionBarriers({ indirectArgsBarrier });
+					rhi::BufferBarrier workQueueBarrier = { workQueue, rhi::ResourceState::UnorderedAccess, rhi::ResourceState::AllShaderResource };
+					rhi::BufferBarrier colorQueueBarrier = { colorQueue, rhi::ResourceState::UnorderedAccess, rhi::ResourceState::AllShaderResource };
+					commandList->TransitionBarriers({ indirectArgsBarrier, workQueueBarrier, colorQueueBarrier });
+
+					rhi::TextureBarrier lumaBarrier = { luma, rhi::ResourceState::UnorderedAccess, rhi::ResourceState::AllShaderResource };
+					rhi::TextureBarrier targetWriteBarrier = { target, rhi::ResourceState::AllShaderResource, rhi::ResourceState::UnorderedAccess };
+					commandList->TransitionBarriers({ lumaBarrier, targetWriteBarrier });
 
 					Pass2Constants pass2Constants =
 					{
@@ -259,7 +273,12 @@ namespace render
 
 					// Pass 2 end
 
-					commandList->UAVBarrier(target);
+					workQueueBarrier = { workQueue, rhi::ResourceState::AllShaderResource, rhi::ResourceState::UnorderedAccess };
+					colorQueueBarrier = { colorQueue, rhi::ResourceState::AllShaderResource, rhi::ResourceState::UnorderedAccess };
+					commandList->TransitionBarriers({ workQueueBarrier, colorQueueBarrier });
+
+					lumaBarrier = { luma, rhi::ResourceState::AllShaderResource, rhi::ResourceState::UnorderedAccess };
+					commandList->TransitionBarriers({ lumaBarrier });
 				}
 			}
 		}

@@ -7,6 +7,7 @@
 #include "VulkanCommandList.h"
 #include "VulkanCommandListPool.h"
 #include "VulkanCommandQueue.h"
+#include "VulkanCommandSignature.h"
 #include "VulkanDescriptorHeap.h"
 #include "VulkanHelpers.h"
 #include "VulkanPipelineState.h"
@@ -425,10 +426,9 @@ namespace rhi::vulkan
         return std::unique_ptr<TimestampQuery>(new VulkanTimestampQuery(this, timestampsCount, name));
     }
 
-    std::unique_ptr<CommandSignature> VulkanDevice::CreateCommandSignature(const std::vector<IndirectArgumentDescription>& arguments, PipelineState* pipelineState, const std::string& name)
+    std::unique_ptr<CommandSignature> VulkanDevice::CreateCommandSignature(const std::vector<IndirectArgumentDescription>& arguments, PipelineState*, const std::string&)
     {
-        NOT_IMPLEMENTED();
-        return std::unique_ptr<CommandSignature>();
+        return std::unique_ptr<CommandSignature>(new VulkanCommandSignature(arguments));
     }
 
     std::unique_ptr<SwapChain> VulkanDevice::CreateSwapChain(void* windowHandle, std::uint32_t width, std::uint32_t height, bool vSync)
@@ -986,6 +986,7 @@ namespace rhi::vulkan
                     .bufferDeviceAddress = true
                 },
                 {                                      // Vulkan 1.3
+                    .robustImageAccess = true,         // Reads outside of an image return zero, as in D3D12 (FXAA relies on it)
                     .shaderDemoteToHelperInvocation = true, // HLSL discard
                     .synchronization2 = true,          // Sync2 barriers and submits
                     .dynamicRendering = true
@@ -1133,10 +1134,11 @@ namespace rhi::vulkan
         const auto& mutableType = features.template get<vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT>();
         const auto& core = features.template get<vk::PhysicalDeviceFeatures2>().features;
 
-        const std::array<std::pair<const char*, bool>, 21> required =
+        const std::array<std::pair<const char*, bool>, 22> required =
         {{
             { "shaderDrawParameters",                          bool(vulkan11.shaderDrawParameters) },
             { "dynamicRendering",                              bool(vulkan13.dynamicRendering) },
+            { "robustImageAccess",                             bool(vulkan13.robustImageAccess) },
             { "synchronization2",                              bool(vulkan13.synchronization2) },
             { "pushDescriptor",                                bool(vulkan14.pushDescriptor) },
             { "extendedDynamicState",                          bool(dynamicState.extendedDynamicState) },
