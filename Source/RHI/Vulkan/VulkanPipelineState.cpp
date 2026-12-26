@@ -287,7 +287,14 @@ namespace rhi::vulkan
         const DepthStencilState depthStencilState = ParseDepthStencilDescription(fileRoot["Depth"].asCString());
         const BlendState        blendState        = ParseBlendDescription(fileRoot["Blend"].asCString());
 
-        const vk::PipelineRasterizationStateCreateInfo rasterizationInfo = GetVkRasterizationDesc(rasterizerState);
+        // D3D12 draws aliased lines with the diamond-exit rule, which is the Bresenham mode in Vulkan
+        const vk::PipelineRasterizationLineStateCreateInfo lineInfo =
+        {
+            .lineRasterizationMode = vk::LineRasterizationMode::eBresenham
+        };
+        vk::PipelineRasterizationStateCreateInfo rasterizationInfo = GetVkRasterizationDesc(rasterizerState);
+        rasterizationInfo.pNext = &lineInfo;
+
         const vk::PipelineMultisampleStateCreateInfo   multisampleInfo   = GetVkMultisampleDesc(rasterizerState);
         const vk::PipelineDepthStencilStateCreateInfo  depthStencilInfo  = GetVkDepthStencilDescription(depthStencilState);
 

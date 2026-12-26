@@ -991,7 +991,10 @@ namespace rhi::vulkan
                     .synchronization2 = true,          // Sync2 barriers and submits
                     .dynamicRendering = true
                 },
-                {.pushDescriptor = true},              // Root CBVs (b0) are pushed into set 0
+                {                                      // Vulkan 1.4
+                    .bresenhamLines = true,            // Lines cover the same pixels as in D3D12
+                    .pushDescriptor = true             // Root CBVs (b0) are pushed into set 0
+                },
                 {.extendedDynamicState = true},        // Enable extended dynamic state from the extension
                 {.mutableDescriptorType = true}        // One descriptor array holding mixed types
         };
@@ -1134,12 +1137,13 @@ namespace rhi::vulkan
         const auto& mutableType = features.template get<vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT>();
         const auto& core = features.template get<vk::PhysicalDeviceFeatures2>().features;
 
-        const std::array<std::pair<const char*, bool>, 22> required =
+        const std::array<std::pair<const char*, bool>, 23> required =
         {{
             { "shaderDrawParameters",                          bool(vulkan11.shaderDrawParameters) },
             { "dynamicRendering",                              bool(vulkan13.dynamicRendering) },
             { "robustImageAccess",                             bool(vulkan13.robustImageAccess) },
             { "synchronization2",                              bool(vulkan13.synchronization2) },
+            { "bresenhamLines",                                bool(vulkan14.bresenhamLines) },
             { "pushDescriptor",                                bool(vulkan14.pushDescriptor) },
             { "extendedDynamicState",                          bool(dynamicState.extendedDynamicState) },
             { "mutableDescriptorType",                         bool(mutableType.mutableDescriptorType) },

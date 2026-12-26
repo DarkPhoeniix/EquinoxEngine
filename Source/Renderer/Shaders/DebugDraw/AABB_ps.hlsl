@@ -9,7 +9,9 @@ struct PixelInput
 struct PassConstants
 {
     float3 BoxMin;
+    float _Padding0; // Vulkan push constants aren't padded to 16 bytes as in D3D12
     float3 BoxMax;
+    float _Padding1;
     float4 Color;
 };
 

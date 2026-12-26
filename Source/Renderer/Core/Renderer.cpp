@@ -898,38 +898,38 @@ namespace render
             _renderGraph->AddPass(std::make_shared<LuminanceHistogramPass>(_device, _scene, _cameraComponent.get()));
             _renderGraph->AddPass(std::make_shared<AverageLuminancePass>(_device, _scene, _cameraComponent.get()));
             _renderGraph->AddPass(std::make_shared<ToneMappingPass>(_device, _scene, _cameraComponent.get()));
-            //if (RenderSettings::RenderDebugVolumes())
-            //{
-            //    _renderGraph->AddPass(std::make_shared<DebugBoundingVolumePass>(_device, _scene, _cameraComponent.get()));
-            //}
-            //if (RenderSettings::RenderDebugArmature())
-            //{
-            //    _renderGraph->AddPass(std::make_shared<DebugArmaturePass>(_device, _scene, _cameraComponent.get()));
-            //}
+            if (RenderSettings::RenderDebugVolumes())
+            {
+                _renderGraph->AddPass(std::make_shared<DebugBoundingVolumePass>(_device, _scene, _cameraComponent.get()));
+            }
+            if (RenderSettings::RenderDebugArmature())
+            {
+                _renderGraph->AddPass(std::make_shared<DebugArmaturePass>(_device, _scene, _cameraComponent.get()));
+            }
             if (RenderSettings::DebugView().ShowAlbedo)
             {
                 _renderGraph->AddPass(std::make_shared<DebugAlbedoViewPass>(_device, _scene, _cameraComponent.get()));
             }
-            //else if (RenderSettings::DebugView().ShowMetalness)
-            //{
-            //    _renderGraph->AddPass(std::make_shared<DebugMetallicViewPass>(_device, _scene, _cameraComponent.get()));
-            //}
-            //else if (RenderSettings::DebugView().ShowRoughness)
-            //{
-            //    _renderGraph->AddPass(std::make_shared<DebugRoughnessViewPass>(_device, _scene, _cameraComponent.get()));
-            //}
-            //else if (RenderSettings::DebugView().ShowNormals)
-            //{
-            //    _renderGraph->AddPass(std::make_shared<DebugNormalViewPass>(_device, _scene, _cameraComponent.get()));
-            //}
-            //else if (RenderSettings::DebugView().ShowSSAO)
-            //{
-            //    _renderGraph->AddPass(std::make_shared<DebugSSAOViewPass>(_device, _scene, _cameraComponent.get()));
-            //}
-            //else if (RenderSettings::DebugView().ShowEmission)
-            //{
-            //    _renderGraph->AddPass(std::make_shared<DebugEmissiveViewPass>(_device, _scene, _cameraComponent.get()));
-            //}
+            else if (RenderSettings::DebugView().ShowMetalness)
+            {
+                _renderGraph->AddPass(std::make_shared<DebugMetallicViewPass>(_device, _scene, _cameraComponent.get()));
+            }
+            else if (RenderSettings::DebugView().ShowRoughness)
+            {
+                _renderGraph->AddPass(std::make_shared<DebugRoughnessViewPass>(_device, _scene, _cameraComponent.get()));
+            }
+            else if (RenderSettings::DebugView().ShowNormals)
+            {
+                _renderGraph->AddPass(std::make_shared<DebugNormalViewPass>(_device, _scene, _cameraComponent.get()));
+            }
+            else if (RenderSettings::DebugView().ShowSSAO && RenderSettings::UseSSAO())
+            {
+                _renderGraph->AddPass(std::make_shared<DebugSSAOViewPass>(_device, _scene, _cameraComponent.get()));
+            }
+            else if (RenderSettings::DebugView().ShowEmission)
+            {
+                _renderGraph->AddPass(std::make_shared<DebugEmissiveViewPass>(_device, _scene, _cameraComponent.get()));
+            }
 
             struct PresentPassData
             {
