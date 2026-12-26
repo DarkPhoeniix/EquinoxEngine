@@ -33,6 +33,10 @@ namespace rhi::vulkan
 
         void* GetNative() const override;
 
+        // Layout of a CBV_SRV_UAV heap's descriptor set. Pipeline layouts use it for set 1, as the set
+        // can only be bound with a pipeline layout that defines set 1 identically
+        static vk::DescriptorSetLayout CreateSetLayout(vk::Device device);
+
         vk::DescriptorSet GetDescriptorSet() const;
         vk::DescriptorSetLayout GetDescriptorSetLayout() const;
 

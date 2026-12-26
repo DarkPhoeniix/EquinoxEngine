@@ -125,7 +125,7 @@ namespace render
 				.NormalMapTextureIndex = context.GetBindlessIndex(_data.NormalRoughness, rhi::ResourceViewType::SRV),
 				.AmbientOcclusionTextureIndex = context.GetBindlessIndex(_data.AOTarget, rhi::ResourceViewType::UAV)
 			};
-			commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+			commandList->SetComputeCBV(0, context.GetFrameBuffer());
 			commandList->SetComputeConstants(1, 8, &passCB);
 
 			XMUINT2 viewportSize = _camera->GetSize();

@@ -17,7 +17,7 @@ namespace rhi::d3d12
 {
     namespace
     {
-        static const std::string kShaderNameExtension = ".spv";
+        static const std::string kShaderNameExtension = ".cso";
 
         const std::map<std::string, D3D12_PRIMITIVE_TOPOLOGY_TYPE> TOPOLOGY_TYPE =
         {

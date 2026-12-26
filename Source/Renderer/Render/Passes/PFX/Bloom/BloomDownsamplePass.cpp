@@ -73,7 +73,7 @@ namespace render
                     .OutputTextureIndex = context.GetBindlessIndex(_data.BloomMips[0], rhi::ResourceViewType::UAV),
                     .Gamma = RenderSettings::ToneMapping().Gamma 
                 };
-                commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+                commandList->SetComputeCBV(0, context.GetFrameBuffer());
                 commandList->SetComputeConstants(1, 3, &passCB);
 
                 std::uint32_t xThreadGroups = (std::uint32_t)std::ceilf(bloomTarget->GetWidth() / 16.0f);
@@ -92,7 +92,7 @@ namespace render
                     .OutputTextureIndex = context.GetBindlessIndex(_data.BloomMips[mip + 1], rhi::ResourceViewType::UAV),
                     .Gamma = RenderSettings::ToneMapping().Gamma 
                 };
-                commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+                commandList->SetComputeCBV(0, context.GetFrameBuffer());
                 commandList->SetComputeConstants(1, 3, &passCB);
 
                 std::uint32_t xThreadGroups = (std::uint32_t)std::ceilf(bloomBTarget->GetWidth() / 16.0f);

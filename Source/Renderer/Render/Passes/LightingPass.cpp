@@ -64,7 +64,7 @@ namespace render
                 .TargetTextureIndex = context.GetBindlessIndex(_data.HDRTarget, rhi::ResourceViewType::UAV)
             };
 
-            commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+            commandList->SetComputeCBV(0, context.GetFrameBuffer());
             commandList->SetComputeConstants(1, 5, &passCB);
 
             DirectX::XMUINT2 viewportSize = _camera->GetSize();

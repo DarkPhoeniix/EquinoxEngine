@@ -81,10 +81,16 @@ namespace rhi::vulkan
         vk::PhysicalDevice GetPhysicalDevice() const;
         SwapChain* GetSwapChain() const;
 
+        // The set of static samplers (s0..s12) and its layout. It holds immutable samplers only, so it never changes
+        // and every command list can bind it
+        vk::DescriptorSetLayout GetStaticSamplerSetLayout() const;
+        vk::DescriptorSet GetStaticSamplerSet() const;
+
     private:
         vk::Instance CreateInstance();
         vk::Device CreateDevice();
         VmaAllocator CreateAllocator();
+        void CreateStaticSamplerSet();
 
         void CreateBufferSRV(const BufferView& view, CPUDescriptor& descriptor);
         void CreateBufferCBV(const BufferView& view, CPUDescriptor& descriptor);
@@ -111,6 +117,11 @@ namespace rhi::vulkan
         vk::Device _logicalDevice;
 
         VmaAllocator _allocator;
+
+        std::vector<vk::Sampler> _staticSamplers;
+        vk::DescriptorSetLayout _staticSamplerSetLayout;
+        vk::DescriptorPool _staticSamplerPool;
+        vk::DescriptorSet _staticSamplerSet;
 
         SwapChain* _swapChain;
 

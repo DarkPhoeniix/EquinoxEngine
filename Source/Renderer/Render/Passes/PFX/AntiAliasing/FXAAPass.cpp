@@ -202,7 +202,7 @@ namespace render
 						.ColorQueueBufferIndex = context.GetBindlessIndex(_data.ColorQueue, rhi::ResourceViewType::SRV),
 						.LumaTextureIndex = context.GetBindlessIndex(_data.LumaBuffer, rhi::ResourceViewType::UAV)
 					};
-					commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+					commandList->SetComputeCBV(0, context.GetFrameBuffer());
 					commandList->SetComputeConstants(1, 10, &pass1Constants);
 
 					int xThreadGroups = (uint32_t)std::ceilf(viewportSize.x / 16.0f);
@@ -224,7 +224,7 @@ namespace render
 						.WorkQueueBufferIndex = context.GetBindlessIndex(_data.WorkQueue, rhi::ResourceViewType::UAV),
 						.WorkCountsBufferIndex = context.GetBindlessIndex(_data.WorkCounters, rhi::ResourceViewType::UAV)
 					};
-					commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+					commandList->SetComputeCBV(0, context.GetFrameBuffer());
 					commandList->SetComputeConstants(1, 4, &passResolveConstants);
 
 					commandList->Dispatch();
@@ -248,7 +248,7 @@ namespace render
 						.ColorQueueBufferIndex = context.GetBindlessIndex(_data.ColorQueue, rhi::ResourceViewType::SRV),
 						.OutputTextureIndex = context.GetBindlessIndex(_data.Target, rhi::ResourceViewType::UAV)
 					};
-					commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+					commandList->SetComputeCBV(0, context.GetFrameBuffer());
 					commandList->SetComputeConstants(1, 9, &pass2Constants);
 
 					commandList->SetComputePipelineState(_FXAA_Pass2H_Pipeline.get());

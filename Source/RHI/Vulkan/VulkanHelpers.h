@@ -10,6 +10,12 @@ using VmaAllocator = VmaAllocator_T*;
 struct VmaAllocation_T;
 using VmaAllocation = VmaAllocation_T*;
 
+namespace rhi
+{
+    struct BufferDescription;
+    struct TextureDescription;
+}
+
 #define VK_CHECK(result, message)                                                       \
     do {                                                                                \
         if ((result) != vk::Result::eSuccess)                                           \
@@ -23,6 +29,10 @@ using VmaAllocation = VmaAllocation_T*;
 
 namespace rhi::vulkan
 {
+    // Descriptor set of the static samplers. They must not move to the push descriptor set 0: there even immutable samplers
+    // have to be pushed before use, and if they aren't, sRGB textures are sampled without decoding
+    constexpr std::uint32_t STATIC_SAMPLER_SET = 2;
+
     template<typename T>
     concept VulkanHandle = requires { typename T::NativeType; };
 
@@ -58,6 +68,7 @@ namespace rhi::vulkan
     }
 
     vk::PrimitiveTopology GetVkPrimitiveTopology(PrimitiveTopology topology);
+    vk::IndexType GetVkIndexType(rhi::Format format);
     vk::BlendFactor GetVkBlendFactor(Blend blend);
     vk::BlendOp GetVkBlendOp(BlendOpType blendOp);
     vk::LogicOp GetVkLogicOp(LogicOp logicOp);
@@ -90,8 +101,10 @@ namespace rhi::vulkan
 
     vk::ImageAspectFlags GetVkImageAspect(rhi::Format format);
     vk::ImageType GetVkImageType(TextureDimension dimension);
-    vk::ImageViewType GetVkImageViewType(TextureDimension dimension, std::uint32_t arraySize);
+    vk::ImageViewType GetVkImageViewType(TextureDimension dimension, ResourceViewType viewType, std::uint32_t arraySize);
     vk::ImageUsageFlags GetVkImageUsage(ResourceFlags flags);
+    vk::BufferCreateInfo GetVkBufferCreateInfo(const BufferDescription& description);
+    vk::ImageCreateInfo GetVkImageCreateInfo(const TextureDescription& description);
     vk::DescriptorType GetVkDescriptorType(ResourceViewType viewType);
     vk::ImageLayout GetVkDescriptorImageLayout(ResourceViewType viewType, rhi::Format format);
 } // namespace rhi::vulkan

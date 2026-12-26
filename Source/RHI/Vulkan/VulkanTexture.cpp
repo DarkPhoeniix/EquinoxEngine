@@ -22,24 +22,7 @@ namespace rhi::vulkan
         , _name(name)
 #endif // ENABLE_DEBUG_NAMES
     {
-        const vk::ImageCreateInfo createInfo =
-        {
-            .imageType = GetVkImageType(description.Dimension),
-            .format = GetVkFormat(description.Format),
-            .extent =
-            {
-                .width = description.Width,
-                .height = description.Height,
-                .depth = description.Dimension == TextureDimension::Texture3D ? description.DepthOrArraySize : 1u
-            },
-            .mipLevels = description.MipLevels,
-            .arrayLayers = description.Dimension == TextureDimension::Texture3D ? 1u : description.DepthOrArraySize,
-            .samples = vk::SampleCountFlagBits::e1,
-            .tiling = vk::ImageTiling::eOptimal,
-            .usage = GetVkImageUsage(description.Flags),
-            .sharingMode = vk::SharingMode::eExclusive,
-            .initialLayout = vk::ImageLayout::eUndefined
-        };
+        const vk::ImageCreateInfo createInfo = GetVkImageCreateInfo(description);
 
         VmaAllocationCreateInfo allocationInfo = {};
         allocationInfo.usage = VMA_MEMORY_USAGE_AUTO;
@@ -83,6 +66,7 @@ namespace rhi::vulkan
         , _ID(std::move(other._ID))
         , _initialState(other._initialState)
         , _currentState(other._currentState)
+        , _isLayoutDefined(other._isLayoutDefined)
         , _device(other._device)
 #if ENABLE_DEBUG_NAMES
         , _name(std::move(other._name))
@@ -110,6 +94,7 @@ namespace rhi::vulkan
             _ID          = std::move(other._ID);
             _initialState = other._initialState;
             _currentState = other._currentState;
+            _isLayoutDefined = other._isLayoutDefined;
             _device      = other._device;
 #if ENABLE_DEBUG_NAMES
             _name = std::move(other._name);

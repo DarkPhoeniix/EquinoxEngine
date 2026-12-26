@@ -48,10 +48,9 @@ namespace rhi::vulkan
         vk::PipelineLayout _pipelineLayout;
         vk::Pipeline       _pipeline;
 
-        // TODO: unified root signature — descriptor set layouts and samplers are identical across all
+        // TODO: unified root signature — descriptor set layouts are identical across all
         // pipelines and should be owned by VulkanDevice (same duplication problem exists in D3D12)
         std::vector<vk::DescriptorSetLayout> _descriptorSetLayouts;
-        std::vector<vk::Sampler>             _immutableSamplers;
 
         rhi::PipelineStateType _type;
 

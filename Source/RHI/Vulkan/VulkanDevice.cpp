@@ -24,6 +24,7 @@
 #include "DescriptorHeap.h"
 #include "Fence.h"
 #include "PipelineState.h"
+#include "PipelineStates.h"
 #include "QueryHeap.h"
 #include "StatisticsQuery.h"
 #include "SwapChain.h"
@@ -96,17 +97,34 @@ namespace rhi::vulkan
         std::uint64_t GetDeviceLocalMemory(const vk::PhysicalDevice& physicalDevice)
         {
             std::uint64_t localMemory = 0;
-            const auto& memoryTypes = physicalDevice.getMemoryProperties().memoryTypes;
+            const vk::PhysicalDeviceMemoryProperties memoryProperties = physicalDevice.getMemoryProperties();
 
-            for (const auto& memoryType : memoryTypes)
+            for (std::uint32_t i = 0; i < memoryProperties.memoryHeapCount; ++i)
             {
-                if ((memoryType.propertyFlags & vk::MemoryPropertyFlagBits::eDeviceLocal) != vk::MemoryPropertyFlags{})
+                const vk::MemoryHeap& memoryHeap = memoryProperties.memoryHeaps[i];
+                if ((memoryHeap.flags & vk::MemoryHeapFlagBits::eDeviceLocal) != vk::MemoryHeapFlags{})
                 {
-                    localMemory += physicalDevice.getMemoryProperties().memoryHeaps[memoryType.heapIndex].size;
+                    localMemory += memoryHeap.size;
                 }
             }
 
             return localMemory;
+        }
+
+        // Integrated GPUs report shared system RAM as device-local, so memory size alone can't rank them above discrete GPUs
+        std::uint32_t GetDeviceTypeRank(vk::PhysicalDeviceType deviceType)
+        {
+            switch (deviceType)
+            {
+            case vk::PhysicalDeviceType::eDiscreteGpu:
+                return 3;
+            case vk::PhysicalDeviceType::eIntegratedGpu:
+                return 2;
+            case vk::PhysicalDeviceType::eVirtualGpu:
+                return 1;
+            default:
+                return 0;
+            }
         }
 
         constexpr std::uint32_t kInvalidQueueFamily = std::uint32_t(-1);
@@ -137,6 +155,67 @@ namespace rhi::vulkan
 
             return result;
         }
+
+        std::vector<vk::Sampler> CreateStaticSamplers(vk::Device device)
+        {
+            struct SamplerDesc
+            {
+                vk::Filter             filter;
+                vk::SamplerMipmapMode  mipmapMode;
+                vk::SamplerAddressMode addressMode;
+                bool                   anisotropy;
+                bool                   comparison;
+            };
+
+            // Matches UnifiedRootSignature static sampler declarations (s0..s12)
+            const std::array<SamplerDesc, STATIC_SAMPLER_COUNT> descs =
+            {{
+                { vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eClampToEdge,    false, false }, // s0  PointClamp
+                { vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eRepeat,         false, false }, // s1  PointWrap
+                { vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eMirroredRepeat, false, false }, // s2  PointMirror
+                { vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eClampToBorder,  false, false }, // s3  PointBorder
+                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToEdge,    false, false }, // s4  LinearClamp
+                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eRepeat,         false, false }, // s5  LinearWrap
+                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eMirroredRepeat, false, false }, // s6  LinearMirror
+                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToBorder,  false, false }, // s7  LinearBorder
+                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToEdge,    true,  false }, // s8  AnisotropicClamp
+                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eRepeat,         true,  false }, // s9  AnisotropicWrap
+                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eMirroredRepeat, true,  false }, // s10 AnisotropicMirror
+                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToBorder,  true,  false }, // s11 AnisotropicBorder
+                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToEdge,    false, true  }, // s12 ShadowComparisonClamp
+            }};
+
+            std::vector<vk::Sampler> samplers;
+            samplers.reserve(descs.size());
+
+            for (const auto& desc : descs)
+            {
+                const vk::SamplerCreateInfo createInfo =
+                {
+                    .magFilter               = desc.filter,
+                    .minFilter               = desc.filter,
+                    .mipmapMode              = desc.mipmapMode,
+                    .addressModeU            = desc.addressMode,
+                    .addressModeV            = desc.addressMode,
+                    .addressModeW            = desc.addressMode,
+                    .mipLodBias              = 0.0f,
+                    .anisotropyEnable        = desc.anisotropy ? vk::True : vk::False,
+                    .maxAnisotropy           = desc.anisotropy ? 16.0f : 1.0f,
+                    .compareEnable           = desc.comparison ? vk::True : vk::False,
+                    .compareOp               = desc.comparison ? vk::CompareOp::eLess : vk::CompareOp::eAlways,
+                    .minLod                  = 0.0f,
+                    .maxLod                  = vk::LodClampNone,
+                    .borderColor             = vk::BorderColor::eFloatOpaqueBlack,
+                    .unnormalizedCoordinates = vk::False
+                };
+
+                auto [result, sampler] = device.createSampler(createInfo);
+                VK_CHECK(result, "Failed to create static sampler");
+                samplers.push_back(sampler);
+            }
+
+            return samplers;
+        }
     } // namespace unnamed
 
     VulkanDevice::VulkanDevice()
@@ -144,6 +223,9 @@ namespace rhi::vulkan
         , _physicalDevice(nullptr)
         , _logicalDevice(nullptr)
         , _allocator(nullptr)
+        , _staticSamplerSetLayout(nullptr)
+        , _staticSamplerPool(nullptr)
+        , _staticSamplerSet(nullptr)
         , _swapChain(nullptr)
         , _graphicsQueue(nullptr)
         , _computeQueue(nullptr)
@@ -164,6 +246,7 @@ namespace rhi::vulkan
         }
 
         _allocator = CreateAllocator();
+        CreateStaticSamplerSet();
 
         LOG_INFO("Vulkan instance created successfully.");
     }
@@ -172,6 +255,10 @@ namespace rhi::vulkan
         : _instance(std::exchange(other._instance, nullptr))
         , _physicalDevice(std::exchange(other._physicalDevice, nullptr))
         , _logicalDevice(std::exchange(other._logicalDevice, nullptr))
+        , _staticSamplers(std::exchange(other._staticSamplers, {}))
+        , _staticSamplerSetLayout(std::exchange(other._staticSamplerSetLayout, nullptr))
+        , _staticSamplerPool(std::exchange(other._staticSamplerPool, nullptr))
+        , _staticSamplerSet(std::exchange(other._staticSamplerSet, nullptr))
         , _graphicsQueue(std::exchange(other._graphicsQueue, nullptr))
         , _computeQueue(std::exchange(other._computeQueue, nullptr))
         , _copyQueue(std::exchange(other._copyQueue, nullptr))
@@ -191,6 +278,14 @@ namespace rhi::vulkan
             if (_allocator)
             {
                 vmaDestroyAllocator(_allocator);
+            }
+
+            // The set is freed together with its pool
+            _logicalDevice.destroyDescriptorPool(_staticSamplerPool);
+            _logicalDevice.destroyDescriptorSetLayout(_staticSamplerSetLayout);
+            for (vk::Sampler sampler : _staticSamplers)
+            {
+                _logicalDevice.destroySampler(sampler);
             }
 
             _logicalDevice.destroy();
@@ -214,6 +309,10 @@ namespace rhi::vulkan
             _instance = std::exchange(other._instance, nullptr);
             _physicalDevice = std::exchange(other._physicalDevice, nullptr);
             _logicalDevice = std::exchange(other._logicalDevice, nullptr);
+            _staticSamplers = std::exchange(other._staticSamplers, {});
+            _staticSamplerSetLayout = std::exchange(other._staticSamplerSetLayout, nullptr);
+            _staticSamplerPool = std::exchange(other._staticSamplerPool, nullptr);
+            _staticSamplerSet = std::exchange(other._staticSamplerSet, nullptr);
             _graphicsQueue = std::exchange(other._graphicsQueue, nullptr);
             _computeQueue = std::exchange(other._computeQueue, nullptr);
             _copyQueue = std::exchange(other._copyQueue, nullptr);
@@ -562,16 +661,20 @@ namespace rhi::vulkan
     {
         const std::uint32_t arraySize = view.GetArraySize();
 
+        // Only shader resource views span several mips, the other ones select a single mip slice
+        const bool isShaderResource = view.GetType() == ResourceViewType::SRV;
+        const std::uint32_t mipLevels = view.GetMipLevels() > 0 ? view.GetMipLevels() : vk::RemainingMipLevels;
+
         const vk::ImageViewCreateInfo createInfo =
         {
             .image = VulkanCast<vk::Image>(view.GetTexture()->GetNative()),
-            .viewType = GetVkImageViewType(view.GetDimension(), arraySize),
+            .viewType = GetVkImageViewType(view.GetDimension(), view.GetType(), arraySize),
             .format = GetVkFormat(view.GetFormat()),
             .subresourceRange =
             {
                 .aspectMask = GetVkImageAspect(view.GetFormat()),
-                .baseMipLevel = view.GetMostDetailedMip(),
-                .levelCount = view.GetMipLevels() > 0 ? view.GetMipLevels() : vk::RemainingMipLevels,
+                .baseMipLevel = isShaderResource ? view.GetMostDetailedMip() : view.GetMipSlice(),
+                .levelCount = isShaderResource ? mipLevels : 1,
                 .baseArrayLayer = view.GetFirstArraySlice(),
                 .layerCount = arraySize > 0 ? arraySize : 1
             }
@@ -590,14 +693,38 @@ namespace rhi::vulkan
 
     AllocationInfo VulkanDevice::GetAllocationInfo(const BufferDescription& description) const
     {
-        NOT_IMPLEMENTED();
-        return AllocationInfo();
+		const vk::BufferCreateInfo bufferCreateInfo = GetVkBufferCreateInfo(description);
+        const vk::DeviceBufferMemoryRequirements bufferRequirements =
+        {
+            .pCreateInfo = &bufferCreateInfo
+        };
+        const vk::MemoryRequirements requirements = _logicalDevice.getBufferMemoryRequirements(bufferRequirements).memoryRequirements;
+
+        AllocationInfo info =
+        {
+            .SizeInBytes = requirements.size,
+            .Alignment = requirements.alignment
+        };
+
+        return info;
     }
 
     AllocationInfo VulkanDevice::GetAllocationInfo(const TextureDescription& description) const
     {
-        NOT_IMPLEMENTED();
-        return AllocationInfo();
+		const vk::ImageCreateInfo imageCreateInfo = GetVkImageCreateInfo(description);
+		const vk::DeviceImageMemoryRequirements imageRequirements =
+		{
+			.pCreateInfo = &imageCreateInfo
+		};
+        const vk::MemoryRequirements requirements = _logicalDevice.getImageMemoryRequirements(imageRequirements).memoryRequirements;
+
+        AllocationInfo info =
+		{
+			.SizeInBytes = requirements.size,
+			.Alignment = requirements.alignment
+		};
+	
+        return info;
     }
 
     const AdapterInfo& VulkanDevice::QueryAdapterInfo()
@@ -635,6 +762,69 @@ namespace rhi::vulkan
     SwapChain* VulkanDevice::GetSwapChain() const
     {
         return _swapChain;
+    }
+
+    vk::DescriptorSetLayout VulkanDevice::GetStaticSamplerSetLayout() const
+    {
+        return _staticSamplerSetLayout;
+    }
+
+    vk::DescriptorSet VulkanDevice::GetStaticSamplerSet() const
+    {
+        return _staticSamplerSet;
+    }
+
+    void VulkanDevice::CreateStaticSamplerSet()
+    {
+        _staticSamplers = CreateStaticSamplers(_logicalDevice);
+
+        std::array<vk::DescriptorSetLayoutBinding, STATIC_SAMPLER_COUNT> bindings;
+        for (std::uint32_t i = 0; i < STATIC_SAMPLER_COUNT; ++i)
+        {
+            bindings[i] =
+            {
+                .binding            = i,
+                .descriptorType     = vk::DescriptorType::eSampler,
+                .descriptorCount    = 1,
+                .stageFlags         = vk::ShaderStageFlagBits::eAll,
+                .pImmutableSamplers = &_staticSamplers[i]
+            };
+        }
+
+        const vk::DescriptorSetLayoutCreateInfo layoutInfo =
+        {
+            .bindingCount = static_cast<std::uint32_t>(bindings.size()),
+            .pBindings    = bindings.data()
+        };
+
+        auto [layoutResult, layout] = _logicalDevice.createDescriptorSetLayout(layoutInfo);
+        VK_CHECK(layoutResult, "Failed to create the static sampler descriptor set layout");
+        _staticSamplerSetLayout = layout;
+
+        const vk::DescriptorPoolSize poolSize = { .type = vk::DescriptorType::eSampler, .descriptorCount = STATIC_SAMPLER_COUNT };
+        const vk::DescriptorPoolCreateInfo poolInfo =
+        {
+            .maxSets       = 1,
+            .poolSizeCount = 1,
+            .pPoolSizes    = &poolSize
+        };
+
+        auto [poolResult, pool] = _logicalDevice.createDescriptorPool(poolInfo);
+        VK_CHECK(poolResult, "Failed to create the static sampler descriptor pool");
+        _staticSamplerPool = pool;
+
+        // In a regular set immutable samplers are part of the layout, so the set needs no writes
+        const vk::DescriptorSetAllocateInfo setInfo =
+        {
+            .descriptorPool     = _staticSamplerPool,
+            .descriptorSetCount = 1,
+            .pSetLayouts        = &_staticSamplerSetLayout
+        };
+
+        auto [setResult, sets] = _logicalDevice.allocateDescriptorSets(setInfo);
+        VK_CHECK(setResult, "Failed to allocate the static sampler descriptor set");
+        _staticSamplerSet = sets.front();
+        SetVulkanName(_logicalDevice, _staticSamplerSet, "static_samplers");
     }
 
     vk::Instance VulkanDevice::CreateInstance()
@@ -686,6 +876,7 @@ namespace rhi::vulkan
         auto [enumerateResult, physicalDevices] = _instance.enumeratePhysicalDevices();
         VK_CHECK(enumerateResult, "Failed to enumerate Vulkan physical devices");
 
+        std::uint32_t bestTypeRank = 0;
         std::uint64_t maxMemory = 0;
 
         for (auto& physicalDevice : physicalDevices)
@@ -702,9 +893,12 @@ namespace rhi::vulkan
                 continue; // Skip devices that do not support required features
             }
 
+            // The device type is favored, then the largest device-local memory
+            const std::uint32_t typeRank = GetDeviceTypeRank(properties.deviceType);
             const std::uint64_t memory = GetDeviceLocalMemory(physicalDevice);
-            if (memory > maxMemory)
+            if (!_physicalDevice || typeRank > bestTypeRank || (typeRank == bestTypeRank && memory > maxMemory))
             {
+                bestTypeRank = typeRank;
                 maxMemory = memory;
                 _physicalDevice = physicalDevice;
             }
@@ -762,13 +956,16 @@ namespace rhi::vulkan
             vk::PhysicalDeviceVulkan11Features,
             vk::PhysicalDeviceVulkan12Features,
             vk::PhysicalDeviceVulkan13Features,
+            vk::PhysicalDeviceVulkan14Features,
             vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT,
             vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT>
             featureChain = {
                 {.features = {
                     .geometryShader = true,            // Debug draw and point light shadow passes
                     .samplerAnisotropy = true,         // Static samplers s8..s11
-                    .pipelineStatisticsQuery = true
+                    .pipelineStatisticsQuery = true,
+                    .shaderStorageImageReadWithoutFormat = true,  // RWTextures are compiled without a format
+                    .shaderStorageImageWriteWithoutFormat = true
                 } },
                 {.shaderDrawParameters = true},        // Enable shader draw parameters from Vulkan 1.1
                 {                                      // Descriptor indexing, required by the bindless heap
@@ -784,13 +981,16 @@ namespace rhi::vulkan
                     .descriptorBindingPartiallyBound = true,
                     .descriptorBindingVariableDescriptorCount = true,
                     .runtimeDescriptorArray = true,
+                    .scalarBlockLayout = true,         // Shaders are compiled with -fvk-use-dx-layout
                     .timelineSemaphore = true,
                     .bufferDeviceAddress = true
                 },
                 {                                      // Vulkan 1.3
+                    .shaderDemoteToHelperInvocation = true, // HLSL discard
                     .synchronization2 = true,          // Sync2 barriers and submits
                     .dynamicRendering = true
                 },
+                {.pushDescriptor = true},              // Root CBVs (b0) are pushed into set 0
                 {.extendedDynamicState = true},        // Enable extended dynamic state from the extension
                 {.mutableDescriptorType = true}        // One descriptor array holding mixed types
         };
@@ -921,21 +1121,24 @@ namespace rhi::vulkan
             vk::PhysicalDeviceVulkan11Features,
             vk::PhysicalDeviceVulkan12Features,
             vk::PhysicalDeviceVulkan13Features,
+            vk::PhysicalDeviceVulkan14Features,
             vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT,
             vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT>();
 
         const auto& vulkan11 = features.template get<vk::PhysicalDeviceVulkan11Features>();
         const auto& vulkan12 = features.template get<vk::PhysicalDeviceVulkan12Features>();
         const auto& vulkan13 = features.template get<vk::PhysicalDeviceVulkan13Features>();
+        const auto& vulkan14 = features.template get<vk::PhysicalDeviceVulkan14Features>();
         const auto& dynamicState = features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
         const auto& mutableType = features.template get<vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT>();
         const auto& core = features.template get<vk::PhysicalDeviceFeatures2>().features;
 
-        const std::array<std::pair<const char*, bool>, 16> required =
+        const std::array<std::pair<const char*, bool>, 21> required =
         {{
             { "shaderDrawParameters",                          bool(vulkan11.shaderDrawParameters) },
             { "dynamicRendering",                              bool(vulkan13.dynamicRendering) },
             { "synchronization2",                              bool(vulkan13.synchronization2) },
+            { "pushDescriptor",                                bool(vulkan14.pushDescriptor) },
             { "extendedDynamicState",                          bool(dynamicState.extendedDynamicState) },
             { "mutableDescriptorType",                         bool(mutableType.mutableDescriptorType) },
             { "descriptorBindingPartiallyBound",               bool(vulkan12.descriptorBindingPartiallyBound) },
@@ -949,6 +1152,10 @@ namespace rhi::vulkan
             { "pipelineStatisticsQuery",                       bool(core.pipelineStatisticsQuery) },
             { "geometryShader",                                bool(core.geometryShader) },
             { "samplerAnisotropy",                             bool(core.samplerAnisotropy) },
+            { "shaderStorageImageReadWithoutFormat",           bool(core.shaderStorageImageReadWithoutFormat) },
+            { "shaderStorageImageWriteWithoutFormat",          bool(core.shaderStorageImageWriteWithoutFormat) },
+            { "scalarBlockLayout",                             bool(vulkan12.scalarBlockLayout) },
+            { "shaderDemoteToHelperInvocation",                bool(vulkan13.shaderDemoteToHelperInvocation) },
         }};
 
         bool supportsRequiredFeatures = true;

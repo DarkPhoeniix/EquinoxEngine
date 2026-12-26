@@ -53,21 +53,23 @@ namespace rhi
         DepthStencil = Depth | Stencil
     };
 
-    // VertexBufferView represents the view of a vertex buffer resource. It is used to specify how vertex data is organized and accessed by the GPU
+    // VertexBufferView represents the view of a vertex buffer resource. It is used to specify how vertex data is organized and accessed by the GPU.
     struct VertexBufferView
     {
-        std::uint64_t BufferLocation;
-        std::uint32_t SizeInBytes;
-        std::uint32_t StrideInBytes;
+        Buffer* Buffer              = nullptr;
+        std::uint64_t Offset        = 0;
+        std::uint32_t SizeInBytes   = 0;
+        std::uint32_t StrideInBytes = 0;
     };
 
-    // IndexBufferView represents the view of an index buffer resource. It is used to specify how index data is organized and accessed by the GPU, 
-    // including the format of the indices
+    // IndexBufferView represents the view of an index buffer resource. It is used to specify how index data is organized and accessed by the GPU,
+    // including the format of the indices.
     struct IndexBufferView
     {
-        std::uint64_t BufferLocation;
-        std::uint32_t SizeInBytes;
-        Format Format;
+        Buffer* Buffer              = nullptr;
+        std::uint64_t Offset        = 0;
+        std::uint32_t SizeInBytes   = 0;
+        Format Format               = Format::UNKNOWN;
     };
 
     // ScissorRect represents a rectangular region that defines the scissor area for rendering operations. It is used to specify the portion of the render target
@@ -244,11 +246,11 @@ namespace rhi
         // Sets multiple compute shader constant values for the command list, allowing the application to specify constant data that can be accessed in shaders
         virtual void SetComputeConstants(std::uint32_t index, std::uint32_t numValues, const void* data, std::uint32_t offset = 0) = 0;
         // Sets a graphics constant buffer view (CBV) for the command list.
-        // Allows the application to specify a buffer resource that can be accessed as a constant buffer in shaders
-        virtual void SetGraphicsCBV(std::uint32_t index, std::uint64_t bufferLocation) = 0;
+        // Allows the application to specify a buffer resource, starting offset bytes in, that can be accessed as a constant buffer in shaders
+        virtual void SetGraphicsCBV(std::uint32_t index, Buffer* buffer, std::uint64_t offset = 0) = 0;
         // Sets a compute constant buffer view (CBV) for the command list.
-        // Allows the application to specify a buffer resource that can be accessed as a constant buffer in shaders
-        virtual void SetComputeCBV(std::uint32_t index, std::uint64_t bufferLocation) = 0;
+        // Allows the application to specify a buffer resource, starting offset bytes in, that can be accessed as a constant buffer in shaders
+        virtual void SetComputeCBV(std::uint32_t index, Buffer* buffer, std::uint64_t offset = 0) = 0;
         // Sets a graphics shader resource view (SRV) for the command list.
         // Allows the application to specify a buffer or texture resource that can be accessed as a read-only resource in shaders
         virtual void SetGraphicsSRV(std::uint32_t index, std::uint64_t bufferLocation) = 0;

@@ -3,6 +3,8 @@
 
 #include "VulkanPipelineState.h"
 
+#include "VulkanDescriptorHeap.h"
+#include "VulkanDevice.h"
 #include "VulkanHelpers.h"
 
 #include "PipelineHelpers.h"
@@ -96,6 +98,7 @@ namespace rhi::vulkan
                     .offset   = offset
                 });
 
+                // Only a placeholder: the stride is dynamic state, set from the vertex buffer view at bind time
                 slotStride[slot] = std::max(slotStride[slot], offset + GetVkFormatSize(rhiFormat));
             }
 
@@ -112,137 +115,59 @@ namespace rhi::vulkan
             return result;
         }
 
-        std::vector<vk::Sampler> CreateImmutableSamplers(vk::Device device)
+        std::vector<vk::DescriptorSetLayout> CreateDescriptorSetLayouts(vk::Device device)
         {
-            struct SamplerDesc
-            {
-                vk::Filter             filter;
-                vk::SamplerMipmapMode  mipmapMode;
-                vk::SamplerAddressMode addressMode;
-                bool                   anisotropy;
-                bool                   comparison;
-            };
-
-            // Matches UnifiedRootSignature static sampler declarations (s0..s12)
-            const std::array<SamplerDesc, 13> descs =
-            {{
-                { vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eClampToEdge,    false, false }, // s0  PointClamp
-                { vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eRepeat,         false, false }, // s1  PointWrap
-                { vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eMirroredRepeat, false, false }, // s2  PointMirror
-                { vk::Filter::eNearest, vk::SamplerMipmapMode::eNearest, vk::SamplerAddressMode::eClampToBorder,  false, false }, // s3  PointBorder
-                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToEdge,    false, false }, // s4  LinearClamp
-                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eRepeat,         false, false }, // s5  LinearWrap
-                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eMirroredRepeat, false, false }, // s6  LinearMirror
-                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToBorder,  false, false }, // s7  LinearBorder
-                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToEdge,    true,  false }, // s8  AnisotropicClamp
-                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eRepeat,         true,  false }, // s9  AnisotropicWrap
-                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eMirroredRepeat, true,  false }, // s10 AnisotropicMirror
-                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToBorder,  true,  false }, // s11 AnisotropicBorder
-                { vk::Filter::eLinear,  vk::SamplerMipmapMode::eLinear,  vk::SamplerAddressMode::eClampToEdge,    false, true  }, // s12 ShadowComparisonClamp
-            }};
-
-            std::vector<vk::Sampler> samplers;
-            samplers.reserve(descs.size());
-
-            for (const auto& desc : descs)
-            {
-                const vk::SamplerCreateInfo createInfo =
-                {
-                    .magFilter               = desc.filter,
-                    .minFilter               = desc.filter,
-                    .mipmapMode              = desc.mipmapMode,
-                    .addressModeU            = desc.addressMode,
-                    .addressModeV            = desc.addressMode,
-                    .addressModeW            = desc.addressMode,
-                    .mipLodBias              = 0.0f,
-                    .anisotropyEnable        = desc.anisotropy ? vk::True : vk::False,
-                    .maxAnisotropy           = desc.anisotropy ? 16.0f : 1.0f,
-                    .compareEnable           = desc.comparison ? vk::True : vk::False,
-                    .compareOp               = desc.comparison ? vk::CompareOp::eLess : vk::CompareOp::eAlways,
-                    .minLod                  = 0.0f,
-                    .maxLod                  = vk::LodClampNone,
-                    .borderColor             = vk::BorderColor::eFloatOpaqueBlack,
-                    .unnormalizedCoordinates = vk::False
-                };
-
-                auto [result, sampler] = device.createSampler(createInfo);
-                VK_CHECK(result, "Failed to create immutable sampler");
-                samplers.push_back(sampler);
-            }
-
-            return samplers;
-        }
-
-        std::vector<vk::DescriptorSetLayout> CreateDescriptorSetLayouts(vk::Device device, const std::vector<vk::Sampler>& immutableSamplers)
-        {
-            // Set 0: frame constants (b0) + static samplers (s0..s12)
-            std::vector<vk::DescriptorSetLayoutBinding> set0Bindings;
-            set0Bindings.push_back(
+            // Set 0: frame constants (b0)
+            const vk::DescriptorSetLayoutBinding set0Binding =
             {
                 .binding         = 0,
                 .descriptorType  = vk::DescriptorType::eUniformBuffer,
                 .descriptorCount = 1,
                 .stageFlags      = vk::ShaderStageFlagBits::eAll
-            });
+            };
 
-            for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(immutableSamplers.size()); ++i)
-            {
-                set0Bindings.push_back(
-                {
-                    .binding            = 1 + i,
-                    .descriptorType     = vk::DescriptorType::eSampler,
-                    .descriptorCount    = 1,
-                    .stageFlags         = vk::ShaderStageFlagBits::eAll,
-                    .pImmutableSamplers = &immutableSamplers[i]
-                });
-            }
-
+            // A push descriptor set, so SetGraphicsCBV/SetComputeCBV can write b0 straight into the command buffer
             const vk::DescriptorSetLayoutCreateInfo set0CreateInfo =
             {
-                .bindingCount = static_cast<std::uint32_t>(set0Bindings.size()),
-                .pBindings    = set0Bindings.data()
+                .flags        = vk::DescriptorSetLayoutCreateFlagBits::ePushDescriptor,
+                .bindingCount = 1,
+                .pBindings    = &set0Binding
             };
 
             auto [set0Result, set0Layout] = device.createDescriptorSetLayout(set0CreateInfo);
             VK_CHECK(set0Result, "Failed to create descriptor set layout (set 0)");
 
-            // Set 1: bindless resource heap — ResourceDescriptorHeap equivalent
-            // TODO: requires VK_EXT_descriptor_indexing (Vulkan 1.2 core) enabled on VulkanDevice
-            // Binding 0: storage buffers (StructuredBuffer SRVs)
-            // Binding 1: storage images (UAVs)
-            // Binding 2: sampled images (texture SRVs) — must be last for VARIABLE_DESCRIPTOR_COUNT
-            const std::array<vk::DescriptorBindingFlags, 3> set1BindingFlags =
-            {{
-                vk::DescriptorBindingFlagBits::ePartiallyBound | vk::DescriptorBindingFlagBits::eUpdateAfterBind,
-                vk::DescriptorBindingFlagBits::ePartiallyBound | vk::DescriptorBindingFlagBits::eUpdateAfterBind,
-                vk::DescriptorBindingFlagBits::ePartiallyBound | vk::DescriptorBindingFlagBits::eUpdateAfterBind | vk::DescriptorBindingFlagBits::eVariableDescriptorCount,
-            }};
+            // Set 1: bindless resource heap — ResourceDescriptorHeap equivalent. DXC aliases all the
+            // resource types at binding 0, which only the mutable binding of the heap's layout allows
+            return { set0Layout, VulkanDescriptorHeap::CreateSetLayout(device) };
+        }
 
-            const vk::DescriptorSetLayoutBindingFlagsCreateInfo set1BindingFlagsInfo =
+        vk::PipelineLayout CreatePipelineLayout(const VulkanDevice* device, const std::vector<vk::DescriptorSetLayout>& ownedSetLayouts)
+        {
+            // Set 2: static samplers (s0..s12), shared by all pipelines and owned by the device
+            std::vector<vk::DescriptorSetLayout> setLayouts = ownedSetLayouts;
+            ASSERT(setLayouts.size() == STATIC_SAMPLER_SET, "The static sampler set must follow the sets owned by the pipeline.");
+            setLayouts.push_back(device->GetStaticSamplerSetLayout());
+
+            const vk::PushConstantRange pushConstantRange =
             {
-                .bindingCount  = static_cast<std::uint32_t>(set1BindingFlags.size()),
-                .pBindingFlags = set1BindingFlags.data()
+                .stageFlags = vk::ShaderStageFlagBits::eAll,
+                .offset     = 0,
+                .size       = ROOT_CONSTANT_COUNT * sizeof(std::uint32_t)
             };
 
-            const std::array<vk::DescriptorSetLayoutBinding, 3> set1Bindings =
-            {{
-                { .binding = 0, .descriptorType = vk::DescriptorType::eStorageBuffer, .descriptorCount = 65536, .stageFlags = vk::ShaderStageFlagBits::eAll },
-                { .binding = 1, .descriptorType = vk::DescriptorType::eStorageImage,  .descriptorCount = 65536, .stageFlags = vk::ShaderStageFlagBits::eAll },
-                { .binding = 2, .descriptorType = vk::DescriptorType::eSampledImage,  .descriptorCount = 65536, .stageFlags = vk::ShaderStageFlagBits::eAll },
-            }};
-
-            const vk::DescriptorSetLayoutCreateInfo set1CreateInfo =
+            const vk::PipelineLayoutCreateInfo createInfo =
             {
-                .pNext        = &set1BindingFlagsInfo,
-                .flags        = vk::DescriptorSetLayoutCreateFlagBits::eUpdateAfterBindPool,
-                .bindingCount = static_cast<std::uint32_t>(set1Bindings.size()),
-                .pBindings    = set1Bindings.data()
+                .setLayoutCount         = static_cast<std::uint32_t>(setLayouts.size()),
+                .pSetLayouts            = setLayouts.data(),
+                .pushConstantRangeCount = 1,
+                .pPushConstantRanges    = &pushConstantRange
             };
 
-            auto [set1Result, set1Layout] = device.createDescriptorSetLayout(set1CreateInfo);
-            VK_CHECK(set1Result, "Failed to create descriptor set layout (set 1)");
+            auto [result, pipelineLayout] = VulkanCast<vk::Device>(device->GetNative()).createPipelineLayout(createInfo);
+            VK_CHECK(result, "Failed to create pipeline layout");
 
-            return { set0Layout, set1Layout };
+            return pipelineLayout;
         }
     } // namespace unnamed
 
@@ -259,7 +184,6 @@ namespace rhi::vulkan
         : _pipelineLayout(std::exchange(other._pipelineLayout, nullptr))
         , _pipeline(std::exchange(other._pipeline, nullptr))
         , _descriptorSetLayouts(std::move(other._descriptorSetLayouts))
-        , _immutableSamplers(std::move(other._immutableSamplers))
         , _type(other._type)
         , _device(other._device)
 #if ENABLE_DEBUG_NAMES
@@ -270,7 +194,7 @@ namespace rhi::vulkan
 
     VulkanPipelineState::~VulkanPipelineState()
     {
-        if (_pipeline || _pipelineLayout || !_descriptorSetLayouts.empty() || !_immutableSamplers.empty())
+        if (_pipeline || _pipelineLayout || !_descriptorSetLayouts.empty())
         {
             vk::Device vkDevice = VulkanCast<vk::Device>(_device->GetNative());
             if (_pipeline)
@@ -285,10 +209,6 @@ namespace rhi::vulkan
             {
                 vkDevice.destroyDescriptorSetLayout(layout);
             }
-            for (vk::Sampler sampler : _immutableSamplers)
-            {
-                vkDevice.destroySampler(sampler);
-            }
         }
     }
 
@@ -299,7 +219,6 @@ namespace rhi::vulkan
             _pipelineLayout      = std::exchange(other._pipelineLayout, nullptr);
             _pipeline            = std::exchange(other._pipeline, nullptr);
             _descriptorSetLayouts = std::move(other._descriptorSetLayouts);
-            _immutableSamplers   = std::move(other._immutableSamplers);
             _type                = other._type;
             _device              = other._device;
 #if ENABLE_DEBUG_NAMES
@@ -398,12 +317,17 @@ namespace rhi::vulkan
         const bool hasTessellation = !fileRoot["HS"].isNull() || !fileRoot["DS"].isNull();
         const vk::PipelineTessellationStateCreateInfo tessellationInfo = {};
 
-        const std::array dynamicStates =
+        std::vector<vk::DynamicState> dynamicStates =
         {
             vk::DynamicState::eViewport,
             vk::DynamicState::eScissor,
             vk::DynamicState::ePrimitiveTopology
         };
+        if (!vertexBindings.empty())
+        {
+            // Pipelines without vertex buffers never bind any, which would leave the stride unset
+            dynamicStates.push_back(vk::DynamicState::eVertexInputBindingStride);
+        }
         const vk::PipelineDynamicStateCreateInfo dynamicStateInfo =
         {
             .dynamicStateCount = static_cast<std::uint32_t>(dynamicStates.size()),
@@ -411,27 +335,9 @@ namespace rhi::vulkan
         };
 
         // TODO: root signature is unified and identical across all pipelines — descriptor set layouts
-        // and samplers should be owned by VulkanDevice and shared, same fix needed for D3D12 root signature duplication
-        _immutableSamplers    = CreateImmutableSamplers(nativeDevice);
-        _descriptorSetLayouts = CreateDescriptorSetLayouts(nativeDevice, _immutableSamplers);
-
-        const vk::PushConstantRange pushConstantRange =
-        {
-            .stageFlags = vk::ShaderStageFlagBits::eAll,
-            .offset     = 0,
-            .size       = ROOT_CONSTANT_COUNT * sizeof(std::uint32_t)
-        };
-
-        const vk::PipelineLayoutCreateInfo layoutCreateInfo =
-        {
-            .setLayoutCount         = static_cast<std::uint32_t>(_descriptorSetLayouts.size()),
-            .pSetLayouts            = _descriptorSetLayouts.data(),
-            .pushConstantRangeCount = 1,
-            .pPushConstantRanges    = &pushConstantRange
-        };
-
-        auto [layoutCreateResult, pipelineLayout] = nativeDevice.createPipelineLayout(layoutCreateInfo);
-        VK_CHECK(layoutCreateResult, "Failed to create pipeline layout");
+        // should be owned by VulkanDevice and shared, same fix needed for D3D12 root signature duplication
+        _descriptorSetLayouts = CreateDescriptorSetLayouts(nativeDevice);
+        const vk::PipelineLayout pipelineLayout = CreatePipelineLayout(static_cast<const VulkanDevice*>(_device), _descriptorSetLayouts);
 
         std::vector<vk::Format> colorAttachmentFormats;
         for (const auto& rt : fileRoot["RenderTargets"])
@@ -504,26 +410,8 @@ namespace rhi::vulkan
 
         vk::PipelineShaderStageCreateInfo stageInfo = LoadShaderStage(fileRoot["CS"].asString(), vk::ShaderStageFlagBits::eCompute);
 
-        _immutableSamplers    = CreateImmutableSamplers(nativeDevice);
-        _descriptorSetLayouts = CreateDescriptorSetLayouts(nativeDevice, _immutableSamplers);
-
-        const vk::PushConstantRange pushConstantRange =
-        {
-            .stageFlags = vk::ShaderStageFlagBits::eAll,
-            .offset     = 0,
-            .size       = ROOT_CONSTANT_COUNT * sizeof(std::uint32_t)
-        };
-
-        const vk::PipelineLayoutCreateInfo layoutCreateInfo =
-        {
-            .setLayoutCount         = static_cast<std::uint32_t>(_descriptorSetLayouts.size()),
-            .pSetLayouts            = _descriptorSetLayouts.data(),
-            .pushConstantRangeCount = 1,
-            .pPushConstantRanges    = &pushConstantRange
-        };
-
-        auto [layoutCreateResult, pipelineLayout] = nativeDevice.createPipelineLayout(layoutCreateInfo);
-        VK_CHECK(layoutCreateResult, "Failed to create pipeline layout");
+        _descriptorSetLayouts = CreateDescriptorSetLayouts(nativeDevice);
+        const vk::PipelineLayout pipelineLayout = CreatePipelineLayout(static_cast<const VulkanDevice*>(_device), _descriptorSetLayouts);
 
         const vk::ComputePipelineCreateInfo pipelineCreateInfo =
         {

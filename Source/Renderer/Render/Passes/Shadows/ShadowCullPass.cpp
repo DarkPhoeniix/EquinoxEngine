@@ -167,24 +167,24 @@ namespace render
 
 					IndirectCommand& command = commandsList[j];
 
-					command.VertexBufferAddress = mesh->VertexBufferView.BufferLocation;
+					command.VertexBufferAddress = mesh->VertexBufferView.Buffer->GetVirtualAddress(mesh->VertexBufferView.Offset);
 					command.VertexBufferSize = mesh->VertexBufferView.SizeInBytes;
 					command.VertexBufferStride = mesh->VertexBufferView.StrideInBytes;
 
 					if (!mesh->SkinningVertexData.empty())
 					{
-						command.SkinBufferAddress = mesh->SkinningVertexBufferView.BufferLocation;
+						command.SkinBufferAddress = mesh->SkinningVertexBufferView.Buffer->GetVirtualAddress(mesh->SkinningVertexBufferView.Offset);
 						command.SkinBufferSize = mesh->SkinningVertexBufferView.SizeInBytes;
 						command.SkinBufferStride = mesh->SkinningVertexBufferView.StrideInBytes;
 					}
 					else // put any dummy data to the skinning buffer to avoid GPU errors
 					{
-						command.SkinBufferAddress = mesh->VertexBufferView.BufferLocation;
+						command.SkinBufferAddress = mesh->VertexBufferView.Buffer->GetVirtualAddress(mesh->VertexBufferView.Offset);
 						command.SkinBufferSize = mesh->VertexBufferView.SizeInBytes;
 						command.SkinBufferStride = mesh->VertexBufferView.StrideInBytes;
 					}
 
-					command.IndexBufferAddress = mesh->IndexBufferView.BufferLocation;
+					command.IndexBufferAddress = mesh->IndexBufferView.Buffer->GetVirtualAddress(mesh->IndexBufferView.Offset);
 					command.IndexBufferSize = mesh->IndexBufferView.SizeInBytes;
 					command.IndexBufferFormat = (std::uint32_t)mesh->IndexBufferView.Format;
 
@@ -234,7 +234,7 @@ namespace render
 				};
 
 				// Setup root signature
-				commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+				commandList->SetComputeCBV(0, context.GetFrameBuffer());
 				commandList->SetComputeConstants(1, 5, &passConstants);
 
 				// Dispatch culling compute shader

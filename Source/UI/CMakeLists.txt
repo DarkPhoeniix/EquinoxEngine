@@ -33,6 +33,10 @@ if (USE_D3D12)
     target_compile_definitions(UI PRIVATE USE_D3D12=1)
 endif()
 
+if (USE_VULKAN)
+    target_compile_definitions(UI PRIVATE USE_VULKAN=1)
+endif()
+
 target_compile_definitions(UI PUBLIC $<$<NOT:$<CONFIG:Release>>:ENABLE_GPU_EVENTS=1>)
 
 if (MSVC)

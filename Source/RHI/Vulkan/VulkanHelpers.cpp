@@ -3,8 +3,24 @@
 
 #include "VulkanHelpers.h"
 
+#include "Buffer.h"
+#include "Texture.h"
+
 namespace rhi::vulkan
 {
+    namespace
+    {
+        constexpr vk::BufferUsageFlags kBufferUsage =
+            vk::BufferUsageFlagBits::eTransferSrc |
+            vk::BufferUsageFlagBits::eTransferDst |
+            vk::BufferUsageFlagBits::eUniformBuffer |
+            vk::BufferUsageFlagBits::eStorageBuffer |
+            vk::BufferUsageFlagBits::eIndexBuffer |
+            vk::BufferUsageFlagBits::eVertexBuffer |
+            vk::BufferUsageFlagBits::eIndirectBuffer |
+            vk::BufferUsageFlagBits::eShaderDeviceAddress;
+    } // namespace unnamed
+
     vk::PrimitiveTopology GetVkPrimitiveTopology(rhi::PrimitiveTopology topology)
     {
         switch (topology)
@@ -17,6 +33,18 @@ namespace rhi::vulkan
         default:
             UNREACHABLE("Unsupported primitive topology!");
             return vk::PrimitiveTopology();
+        }
+    }
+
+    vk::IndexType GetVkIndexType(rhi::Format format)
+    {
+        switch (format)
+        {
+        case rhi::Format::R16_UINT: return vk::IndexType::eUint16;
+        case rhi::Format::R32_UINT: return vk::IndexType::eUint32;
+        default:
+            UNREACHABLE("Unsupported index format!");
+            return vk::IndexType();
         }
     }
 
@@ -414,14 +442,15 @@ namespace rhi::vulkan
 
     ResourceStateInfo GetVkResourceStateInfo(ResourceState state, bool isSwapChainImage)
     {
-        // Common doubles as Present, and carries no access of its own
+        // Common doubles as Present, which carries no access of its own. Other resources can be read in it without a
+        // barrier, as D3D12 promotes them implicitly
         if (state == ResourceState::Common)
         {
             return
             {
                 isSwapChainImage ? vk::ImageLayout::ePresentSrcKHR : vk::ImageLayout::eGeneral,
                 vk::PipelineStageFlagBits2::eAllCommands,
-                vk::AccessFlagBits2::eNone
+                isSwapChainImage ? vk::AccessFlagBits2::eNone : vk::AccessFlagBits2::eMemoryRead
             };
         }
 
@@ -565,16 +594,55 @@ namespace rhi::vulkan
         return usage;
     }
 
-    vk::ImageViewType GetVkImageViewType(TextureDimension dimension, std::uint32_t arraySize)
+    vk::BufferCreateInfo GetVkBufferCreateInfo(const BufferDescription& description)
+    {
+        const vk::BufferCreateInfo createInfo =
+        {
+            .size = description.Size,
+            .usage = kBufferUsage,
+            .sharingMode = vk::SharingMode::eExclusive
+        };
+        return createInfo;
+    }
+
+    vk::ImageCreateInfo GetVkImageCreateInfo(const TextureDescription& description)
+    {
+        // Six square slices can be viewed as a cube map
+        const bool isCubeCompatible = description.Dimension == TextureDimension::Texture2D &&
+            description.DepthOrArraySize == 6 && description.Width == description.Height;
+
+        const vk::ImageCreateInfo createInfo =
+        {
+            .flags = isCubeCompatible ? vk::ImageCreateFlagBits::eCubeCompatible : vk::ImageCreateFlags{},
+            .imageType = GetVkImageType(description.Dimension),
+            .format = GetVkFormat(description.Format),
+            .extent =
+            {
+                .width = description.Width,
+                .height = description.Height,
+                .depth = description.Dimension == TextureDimension::Texture3D ? description.DepthOrArraySize : 1u
+            },
+            .mipLevels = description.MipLevels,
+            .arrayLayers = description.Dimension == TextureDimension::Texture3D ? 1u : description.DepthOrArraySize,
+            .samples = vk::SampleCountFlagBits::e1,
+            .tiling = vk::ImageTiling::eOptimal,
+            .usage = GetVkImageUsage(description.Flags),
+            .sharingMode = vk::SharingMode::eExclusive,
+            .initialLayout = vk::ImageLayout::eUndefined
+        };
+        return createInfo;
+    }
+
+    vk::ImageViewType GetVkImageViewType(TextureDimension dimension, ResourceViewType viewType, std::uint32_t arraySize)
     {
         switch (dimension)
         {
         case TextureDimension::Texture1D:
-            return arraySize == 0 ? vk::ImageViewType::e1D : vk::ImageViewType::e1DArray;
+            return arraySize <= 1 ? vk::ImageViewType::e1D : vk::ImageViewType::e1DArray;
         case TextureDimension::Texture2D:
-            // Matches the D3D12 side, where an array size of 6 is taken to mean a cube map
-            if (arraySize == 6)  return vk::ImageViewType::eCube;
-            return arraySize == 0 ? vk::ImageViewType::e2D : vk::ImageViewType::e2DArray;
+            // Matches the D3D12 side, where a shader resource view of 6 slices is taken to mean a cube map
+            if (viewType == ResourceViewType::SRV && arraySize == 6)  return vk::ImageViewType::eCube;
+            return arraySize <= 1 ? vk::ImageViewType::e2D : vk::ImageViewType::e2DArray;
         case TextureDimension::Texture3D:
             return vk::ImageViewType::e3D;
         default:

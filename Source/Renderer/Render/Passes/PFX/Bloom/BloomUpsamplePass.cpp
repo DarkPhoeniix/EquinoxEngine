@@ -62,7 +62,7 @@ namespace render
                     .FilterRadius = RenderSettings::Bloom().Radius, 
                     .Intensity = RenderSettings::Bloom().Intensity1 
                 };
-                commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+                commandList->SetComputeCBV(0, context.GetFrameBuffer());
                 commandList->SetComputeConstants(1, 4, &passCB);
 
                 std::uint32_t xThreadGroups = (std::uint32_t)std::ceilf(bloomBTarget->GetWidth() / 16.0f);

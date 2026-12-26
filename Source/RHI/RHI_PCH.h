@@ -39,7 +39,10 @@ using namespace Microsoft::WRL;
 #if USE_VULKAN
 #define VULKAN_HPP_NO_CONSTRUCTORS
 #define VULKAN_HPP_NO_EXCEPTIONS
-#define VK_USE_PLATFORM_WIN32_KHR 
+// Callers check results themselves with VK_CHECK, or handle them like eErrorOutOfDateKHR. Without this
+// vulkan.hpp asserts on any failure before the result ever gets back to them
+#define VULKAN_HPP_ASSERT_ON_RESULT(...)
+#define VK_USE_PLATFORM_WIN32_KHR
 #define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
 #include <vulkan/vulkan.hpp>
 #endif // USE_VULKAN

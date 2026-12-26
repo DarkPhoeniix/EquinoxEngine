@@ -661,7 +661,7 @@ namespace scene::helpers
         {
             component->VertexBuffer = UploadData(commandList, component->VertexData.size(), sizeof(VertexData), component->VertexData.data(), jsonValue["Mesh"].asString() + "_VB");
 
-            component->VertexBufferView.BufferLocation = component->VertexBuffer->GetVirtualAddress();
+            component->VertexBufferView.Buffer = component->VertexBuffer.get();
             component->VertexBufferView.SizeInBytes = static_cast<UINT>(component->VertexData.size() * sizeof(VertexData));
             component->VertexBufferView.StrideInBytes = sizeof(VertexData);
         }
@@ -671,7 +671,7 @@ namespace scene::helpers
         {
             component->SkinningVertexBuffer = UploadData(commandList, component->SkinningVertexData.size(), sizeof(SkinningVertexData), component->SkinningVertexData.data(), jsonValue["Mesh"].asString() + "_SVB");
 
-            component->SkinningVertexBufferView.BufferLocation = component->SkinningVertexBuffer->GetVirtualAddress();
+            component->SkinningVertexBufferView.Buffer = component->SkinningVertexBuffer.get();
             component->SkinningVertexBufferView.SizeInBytes = static_cast<UINT>(component->SkinningVertexData.size() * sizeof(component->SkinningVertexData[0]));
             component->SkinningVertexBufferView.StrideInBytes = sizeof(SkinningVertexData);
         }
@@ -680,7 +680,7 @@ namespace scene::helpers
         {
             component->IndexBuffer = UploadData(commandList, component->IndexData.size(), sizeof(UINT), component->IndexData.data(), jsonValue["Mesh"].asString() + "_IB");
 
-            component->IndexBufferView.BufferLocation = component->IndexBuffer->GetVirtualAddress();
+            component->IndexBufferView.Buffer = component->IndexBuffer.get();
             component->IndexBufferView.Format = rhi::Format::R32_UINT;
             component->IndexBufferView.SizeInBytes = static_cast<UINT>(component->IndexData.size() * sizeof(component->IndexData[0]));
         }

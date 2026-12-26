@@ -38,6 +38,7 @@ namespace rhi::vulkan
         void* GetNative() const override;
 
     private:
+        friend class VulkanCommandList;
         friend class VulkanDevice;
         friend class VulkanSwapChain;
 
@@ -53,6 +54,7 @@ namespace rhi::vulkan
         ResourceID    _ID;
         ResourceState _initialState;
         ResourceState _currentState;
+        bool          _isLayoutDefined = false; // false until the first barrier; images are created in the undefined layout
 
         rhi::Device* _device;
 

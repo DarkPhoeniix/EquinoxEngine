@@ -11,34 +11,31 @@ namespace rhi::vulkan
 {
     namespace
     {
-        constexpr vk::BufferUsageFlags kBufferUsage =
-            vk::BufferUsageFlagBits::eTransferSrc |
-            vk::BufferUsageFlagBits::eTransferDst |
-            vk::BufferUsageFlagBits::eUniformBuffer |
-            vk::BufferUsageFlagBits::eStorageBuffer |
-            vk::BufferUsageFlagBits::eIndexBuffer |
-            vk::BufferUsageFlagBits::eVertexBuffer |
-            vk::BufferUsageFlagBits::eIndirectBuffer |
-            vk::BufferUsageFlagBits::eShaderDeviceAddress;
-
         VmaAllocationCreateInfo GetAllocationInfo(ResourceUsage usage)
         {
             VmaAllocationCreateInfo info = {};
             info.usage = VMA_MEMORY_USAGE_AUTO;
+
+            // CPU visible buffers are mapped once at creation: callers follow D3D12 and Map every frame without an Unmap.
+            // That also means nobody flushes the writes, so the memory has to be coherent
+            constexpr VmaAllocationCreateFlags mappedFlag = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+            constexpr VkMemoryPropertyFlags coherentFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
             switch (usage)
             {
             case ResourceUsage::Default:
                 break;
             case ResourceUsage::Upload:
-                info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+                info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | mappedFlag;
+                info.requiredFlags = coherentFlags;
                 break;
             case ResourceUsage::GPUUpload:
-                info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
-                info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
+                info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | mappedFlag;
+                info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | coherentFlags;
                 break;
             case ResourceUsage::Readback:
-                info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
+                info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | mappedFlag;
+                info.requiredFlags = coherentFlags;
                 break;
             default:
                 UNREACHABLE("Unsupported resource usage!");
@@ -63,25 +60,22 @@ namespace rhi::vulkan
         , _name(name)
 #endif // ENABLE_DEBUG_NAMES
     {
-        const vk::BufferCreateInfo createInfo =
-        {
-            .size = description.Size,
-            .usage = kBufferUsage,
-            .sharingMode = vk::SharingMode::eExclusive
-        };
+        const vk::BufferCreateInfo createInfo = GetVkBufferCreateInfo(description);
 
         const VmaAllocationCreateInfo allocationInfo = GetAllocationInfo(description.Usage);
 
         VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocationInfo allocatedInfo = {};
         VkResult result = vmaCreateBuffer(_allocator,
             reinterpret_cast<const VkBufferCreateInfo*>(&createInfo),
             &allocationInfo,
             &buffer,
             &_allocation,
-            nullptr);
+            &allocatedInfo);
         VK_CHECK(static_cast<vk::Result>(result), "Failed to allocate buffer");
 
         _buffer = buffer;
+        _mappedData = allocatedInfo.pMappedData;
 
         SetVulkanName(VulkanCast<vk::Device>(_device->GetNative()), _buffer, name);
     }
@@ -106,6 +100,7 @@ namespace rhi::vulkan
         , _buffer(std::exchange(other._buffer, nullptr))
         , _allocator(std::exchange(other._allocator, nullptr))
         , _allocation(std::exchange(other._allocation, nullptr))
+        , _mappedData(std::exchange(other._mappedData, nullptr))
         , _description(std::move(other._description))
         , _ID(std::move(other._ID))
         , _initialState(other._initialState)
@@ -134,6 +129,7 @@ namespace rhi::vulkan
             _buffer          = std::exchange(other._buffer, nullptr);
             _allocator       = std::exchange(other._allocator, nullptr);
             _allocation      = std::exchange(other._allocation, nullptr);
+            _mappedData      = std::exchange(other._mappedData, nullptr);
             _description     = std::move(other._description);
             _ID              = std::move(other._ID);
             _initialState    = other._initialState;
@@ -149,19 +145,14 @@ namespace rhi::vulkan
 
     void* VulkanBuffer::Map(std::uint32_t, std::uint32_t)
     {
-        ASSERT(_allocation, "Trying to map a buffer that owns no allocation.");
-
-        void* data = nullptr;
-        VkResult result = vmaMapMemory(_allocator, _allocation, &data);
-        VK_CHECK(static_cast<vk::Result>(result), "Failed to map buffer");
-
-        return data;
+        ASSERT(_mappedData, "Trying to map a buffer that is not CPU visible.");
+        return _mappedData;
     }
 
     void VulkanBuffer::Unmap()
     {
-        ASSERT(_allocation, "Trying to unmap a buffer that owns no allocation.");
-        vmaUnmapMemory(_allocator, _allocation);
+        // The buffer stays mapped until it is destroyed, and its memory is coherent, so there is nothing to flush
+        ASSERT(_mappedData, "Trying to unmap a buffer that is not CPU visible.");
     }
 
     std::uint64_t VulkanBuffer::GetVirtualAddress(std::uint64_t offset)

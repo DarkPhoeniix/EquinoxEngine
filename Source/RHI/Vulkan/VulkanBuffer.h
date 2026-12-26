@@ -49,6 +49,7 @@ namespace rhi::vulkan
         vk::Buffer    _buffer;
         VmaAllocator  _allocator;   // non-owning
         VmaAllocation _allocation;
+        void*         _mappedData = nullptr; // Set for CPU visible buffers, which stay mapped for their whole lifetime
 
         BufferDescription _description;
 

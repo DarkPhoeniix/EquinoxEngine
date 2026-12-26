@@ -122,6 +122,12 @@ endif()
 # SPIR-V for the Vulkan backend
 if (USE_VULKAN)
     include(${CMAKE_SOURCE_DIR}/Scripts/CompileShaderSpirv.cmake)
+
+    # Deprecated shaders bind resources (u0) that the unified root signature does not have, and no pass uses them
+    foreach(ShaderList Renderer_VS_SHADERS Renderer_GS_SHADERS Renderer_PS_SHADERS Renderer_CS_SHADERS)
+        list(FILTER ${ShaderList} EXCLUDE REGEX "/_deprecated/")
+    endforeach()
+
     foreach(ShaderFile ${Renderer_VS_SHADERS})
         CompileShaderSpirv("${EXE_OUTPUT_DIR}/Shaders" "${ShaderFile}" "vs" "O3" "${SHADER_DEBUG_INFO}")
     endforeach()

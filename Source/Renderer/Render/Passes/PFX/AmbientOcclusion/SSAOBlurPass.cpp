@@ -96,7 +96,7 @@ namespace render
 				.InputTextureIndex = context.GetBindlessIndex(_data.AOTarget, rhi::ResourceViewType::SRV),
 				.OutputTextureIndex = context.GetBindlessIndex(_data.TempBlurTarget, rhi::ResourceViewType::UAV)
 			};
-			commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+			commandList->SetComputeCBV(0, context.GetFrameBuffer());
 			commandList->SetComputeConstants(1, 7, &passCB);
 
 			XMUINT2 viewportSize = _camera->GetSize();
@@ -109,7 +109,7 @@ namespace render
 
 			passCB.InputTextureIndex = context.GetBindlessIndex(_data.TempBlurTarget, rhi::ResourceViewType::SRV);
 			passCB.OutputTextureIndex = context.GetBindlessIndex(_data.AOTarget, rhi::ResourceViewType::UAV);
-			commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+			commandList->SetComputeCBV(0, context.GetFrameBuffer());
 			commandList->SetComputeConstants(1, 7, &passCB);
 
 			commandList->Dispatch(xThreadGroups, yThreadGroups);

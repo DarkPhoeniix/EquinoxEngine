@@ -22,8 +22,8 @@ int CALLBACK wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE /*hPrevInstan
 
         ApplicationConfig config = 
         { 
-            .WindowWidth = 1280, 
-            .WindowHeight = 720, 
+            .WindowWidth = 1600, 
+            .WindowHeight = 900, 
             .Name = L"Equinox Engine", 
             .VSync = false 
         };

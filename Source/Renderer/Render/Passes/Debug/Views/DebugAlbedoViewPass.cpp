@@ -18,6 +18,17 @@ namespace render
 	void DebugAlbedoViewPass::Setup(rg::RenderPassBuilder& builder)
 	{
 		_data.AlbedoMetallic = builder.ReadTexture("albedo_metallic_target");
+
+
+		rhi::TextureDescription targetDesc =
+		{
+			.Width = _camera->GetSize().x,
+			.Height = _camera->GetSize().y,
+			.Format = rhi::Format::R8G8B8A8_UNORM,
+			.Dimension = rhi::TextureDimension::Texture2D,
+			.Flags = rhi::ResourceFlags::AllowRenderTarget | rhi::ResourceFlags::AllowUnorderedAccess
+		};
+		builder.DeclareTexture("render_target", targetDesc);
 		_data.Target = builder.RenderTarget("render_target");
 	}
 
@@ -41,7 +52,7 @@ namespace render
 			{
                 std::uint32_t SourceTextureIndex;
 			} PassConstants = { .SourceTextureIndex = context.GetBindlessIndex(_data.AlbedoMetallic, rhi::ResourceViewType::SRV) };
-			commandList->SetGraphicsCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+			commandList->SetGraphicsCBV(0, context.GetFrameBuffer());
             commandList->SetGraphicsConstants(1, 1, &PassConstants);
 
 			commandList->Draw(3);

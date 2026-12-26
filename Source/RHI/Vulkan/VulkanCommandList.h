@@ -59,8 +59,8 @@ namespace rhi::vulkan
         void SetComputeConstant(std::uint32_t index, std::uint32_t data, std::uint32_t offset) override;
         void SetGraphicsConstants(std::uint32_t index, std::uint32_t numValues, const void* data, std::uint32_t offset) override;
         void SetComputeConstants(std::uint32_t index, std::uint32_t numValues, const void* data, std::uint32_t offset) override;
-        void SetGraphicsCBV(std::uint32_t index, std::uint64_t bufferLocation) override;
-        void SetComputeCBV(std::uint32_t index, std::uint64_t bufferLocation) override;
+        void SetGraphicsCBV(std::uint32_t index, rhi::Buffer* buffer, std::uint64_t offset) override;
+        void SetComputeCBV(std::uint32_t index, rhi::Buffer* buffer, std::uint64_t offset) override;
         void SetGraphicsSRV(std::uint32_t index, std::uint64_t bufferLocation) override;
         void SetComputeSRV(std::uint32_t index, std::uint64_t bufferLocation) override;
         void SetGraphicsUAV(std::uint32_t index, std::uint64_t bufferLocation) override;
@@ -79,10 +79,34 @@ namespace rhi::vulkan
 
         void* GetNative() const override;
 
+        // Begins a rendering instance on the attachments recorded by SetRenderTargets, if one isn't active.
+        // Draws call it themselves; it is public for code that records draws straight into the command
+        // buffer, like the ImGui backend
+        void BeginRendering();
+
+        // True once a swap chain image was transitioned in this list; only such lists synchronize with the presentation engine
+        [[nodiscard]] bool UsesSwapChainImage() const { return _usesSwapChainImage; }
+
     private:
         friend class VulkanDevice;
 
         VulkanCommandList(rhi::Device* device, rhi::CommandListType type, const std::string& name = "");
+
+        // Ends the active rendering instance. Every command that isn't allowed inside one (barriers,
+        // copies, dispatches, clears, query resets) must call it first
+        void EndRendering();
+
+        // Binds the recorded bindless heap to set 1. It is bound again after each pipeline change, as every pipeline owns
+        // its layout and other users of the command buffer (ImGui) disturb the sets with layouts of their own
+        void BindDescriptorHeap(vk::PipelineBindPoint bindPoint, vk::PipelineLayout layout);
+
+        // Binds the device's static samplers, after each pipeline change like the heap
+        void BindStaticSamplers(vk::PipelineBindPoint bindPoint, vk::PipelineLayout layout);
+
+        // Pushes a root CBV into the b0 binding of set 0, using the layout of the pipeline bound at bindPoint
+        void PushCBV(vk::PipelineBindPoint bindPoint, vk::PipelineLayout layout, std::uint32_t index, rhi::Buffer* buffer, std::uint64_t offset);
+        // Pushes root constants into the layout's push constant range; offset and numValues count 32-bit values
+        void PushConstants(vk::PipelineLayout layout, std::uint32_t index, std::uint32_t numValues, const void* data, std::uint32_t offset);
 
         vk::CommandPool   _commandPool;
         vk::CommandBuffer _commandBuffer;
@@ -90,6 +114,17 @@ namespace rhi::vulkan
 
         // Recorded by SetDescriptorHeaps and bound once a pipeline provides a layout
         rhi::DescriptorHeap* _boundDescriptorHeap;
+
+        // Recorded by SetGraphicsPipelineState/SetComputePipelineState; descriptors are pushed with these layouts
+        vk::PipelineLayout _graphicsPipelineLayout;
+        vk::PipelineLayout _computePipelineLayout;
+
+        // Recorded by SetRenderTargets; a null depth image view means no depth attachment
+        std::vector<vk::RenderingAttachmentInfo> _colorAttachments;
+        vk::RenderingAttachmentInfo _depthAttachment;
+        vk::Rect2D _renderArea;
+        bool _isRendering;
+        bool _usesSwapChainImage;
 
         rhi::Device* _device;
     };

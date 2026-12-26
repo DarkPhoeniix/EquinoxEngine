@@ -323,7 +323,9 @@ namespace rhi::vulkan
         vk::Device logicalDevice = VulkanCast<vk::Device>(_device->GetNative());
         constexpr vk::SemaphoreCreateInfo createInfo = {};
 
-        _acquireSemaphores.resize(BACK_BUFFER_COUNT);
+        // The next image is acquired at the end of a frame, before the CPU waits for the oldest frame in flight, so one
+        // semaphore more than there are frames is needed to never reuse a pending one
+        _acquireSemaphores.resize(BACK_BUFFER_COUNT + 1);
         _renderFinishedSemaphores.resize(_backBuffers.size());
 
         for (vk::Semaphore& semaphore : _acquireSemaphores)

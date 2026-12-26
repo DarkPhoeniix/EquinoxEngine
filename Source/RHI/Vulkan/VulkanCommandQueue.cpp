@@ -3,6 +3,7 @@
 
 #include "VulkanCommandQueue.h"
 
+#include "VulkanCommandList.h"
 #include "VulkanDevice.h"
 #include "VulkanHelpers.h"
 #include "VulkanSwapChain.h"
@@ -51,28 +52,34 @@ namespace rhi::vulkan
     {
         std::vector<vk::CommandBufferSubmitInfo> bufferInfos;
         bufferInfos.reserve(commandLists.size());
+        bool usesSwapChainImage = false;
         for (rhi::CommandList* commandList : commandLists)
         {
             bufferInfos.push_back({ .commandBuffer = VulkanCast<vk::CommandBuffer>(commandList->GetNative()) });
+            usesSwapChainImage |= static_cast<VulkanCommandList*>(commandList)->UsesSwapChainImage();
         }
 
         auto* swapChain = static_cast<VulkanSwapChain*>(static_cast<VulkanDevice*>(_device)->GetSwapChain());   // TODO: fix dependencies here?
 
+        // The swap chain semaphores are binary: each signal must be paired with exactly one wait. Only the submit that
+        // writes the back buffer may touch them, any other one would signal a semaphore that is already signaled
+        const bool synchronizeWithSwapChain = swapChain && usesSwapChainImage;
+
         std::vector<vk::SemaphoreSubmitInfo> waitInfos;
-        if (swapChain)
+        if (synchronizeWithSwapChain)
         {
             if (vk::Semaphore acquireSemaphore = swapChain->ConsumeAcquireSemaphore())
             {
                 waitInfos.push_back(
                 {
                     .semaphore = acquireSemaphore,
-                    .stageMask = vk::PipelineStageFlagBits2::eColorAttachmentOutput
+                    .stageMask = vk::PipelineStageFlagBits2::eAllCommands
                 });
             }
         }
 
         std::vector<vk::SemaphoreSubmitInfo> signalInfos;
-        if (swapChain)
+        if (synchronizeWithSwapChain)
         {
             signalInfos.push_back(
             {

@@ -435,7 +435,7 @@ namespace rhi::d3d12
     {
         D3D12_VERTEX_BUFFER_VIEW vbv =
         {
-            .BufferLocation = vertexBufferView.BufferLocation,
+            .BufferLocation = vertexBufferView.Buffer->GetVirtualAddress(vertexBufferView.Offset),
             .SizeInBytes = vertexBufferView.SizeInBytes,
             .StrideInBytes = vertexBufferView.StrideInBytes
         };
@@ -446,7 +446,7 @@ namespace rhi::d3d12
     {
         D3D12_INDEX_BUFFER_VIEW ibv =
         {
-            .BufferLocation = indexBufferView.BufferLocation,
+            .BufferLocation = indexBufferView.Buffer->GetVirtualAddress(indexBufferView.Offset),
             .SizeInBytes = indexBufferView.SizeInBytes,
             .Format = GetDXGIFormat(indexBufferView.Format)
         };
@@ -641,18 +641,18 @@ namespace rhi::d3d12
         _commandList->SetComputeRoot32BitConstants(index, numValues, data, offset);
     }
 
-    void D3D12CommandList::SetGraphicsCBV(std::uint32_t index, std::uint64_t bufferLocation)
+    void D3D12CommandList::SetGraphicsCBV(std::uint32_t index, Buffer* buffer, std::uint64_t offset)
     {
         FAIL(_type == CommandListType::Graphics, "Command list type is not Graphics.");
 
-        _commandList->SetGraphicsRootConstantBufferView(index, bufferLocation);
+        _commandList->SetGraphicsRootConstantBufferView(index, buffer->GetVirtualAddress(offset));
     }
 
-    void D3D12CommandList::SetComputeCBV(std::uint32_t index, std::uint64_t bufferLocation)
+    void D3D12CommandList::SetComputeCBV(std::uint32_t index, Buffer* buffer, std::uint64_t offset)
     {
         FAIL((_type == CommandListType::Graphics) || (_type == CommandListType::Compute), "Command list type is not Graphics or Compute.");
 
-        _commandList->SetComputeRootConstantBufferView(index, bufferLocation);
+        _commandList->SetComputeRootConstantBufferView(index, buffer->GetVirtualAddress(offset));
     }
 
     void D3D12CommandList::SetGraphicsSRV(std::uint32_t index, std::uint64_t bufferLocation)

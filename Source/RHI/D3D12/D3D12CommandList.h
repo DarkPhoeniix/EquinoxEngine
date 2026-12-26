@@ -105,8 +105,8 @@ namespace rhi::d3d12
         void SetComputeConstant(std::uint32_t index, std::uint32_t data, std::uint32_t offset = 0) override;
         void SetGraphicsConstants(std::uint32_t index, std::uint32_t numValues, const void* data, std::uint32_t offset = 0) override;
         void SetComputeConstants(std::uint32_t index, std::uint32_t numValues, const void* data, std::uint32_t offset = 0) override;
-        void SetGraphicsCBV(std::uint32_t index, std::uint64_t bufferLocation) override;
-        void SetComputeCBV(std::uint32_t index, std::uint64_t bufferLocation) override;
+        void SetGraphicsCBV(std::uint32_t index, Buffer* buffer, std::uint64_t offset) override;
+        void SetComputeCBV(std::uint32_t index, Buffer* buffer, std::uint64_t offset) override;
         void SetGraphicsSRV(std::uint32_t index, std::uint64_t bufferLocation) override;
         void SetComputeSRV(std::uint32_t index, std::uint64_t bufferLocation) override;
         void SetGraphicsUAV(std::uint32_t index, std::uint64_t bufferLocation) override;

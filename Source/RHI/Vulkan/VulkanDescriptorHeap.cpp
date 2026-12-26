@@ -9,12 +9,28 @@ namespace rhi::vulkan
 {
     namespace
     {
+        // Upper bound of descriptors in one CBV_SRV_UAV heap. The descriptor count is part of the set layout, and
+        // pipelines are created without knowing the heap, so it can't depend on the size of the heap
+        constexpr std::uint32_t kMaxBindlessDescriptors = 1u << 14;
+
         const std::array<vk::DescriptorType, 4> kMutableTypes =
         {
             vk::DescriptorType::eSampledImage,
             vk::DescriptorType::eStorageImage,
             vk::DescriptorType::eUniformBuffer,
             vk::DescriptorType::eStorageBuffer
+        };
+
+        const vk::MutableDescriptorTypeListEXT kMutableTypeList =
+        {
+            .descriptorTypeCount = static_cast<std::uint32_t>(kMutableTypes.size()),
+            .pDescriptorTypes = kMutableTypes.data()
+        };
+
+        const vk::MutableDescriptorTypeCreateInfoEXT kMutableInfo =
+        {
+            .mutableDescriptorTypeListCount = 1,
+            .pMutableDescriptorTypeLists = &kMutableTypeList
         };
     } // namespace unnamed
 
@@ -240,23 +256,9 @@ namespace rhi::vulkan
         logicalDevice.updateDescriptorSets(write, {});
     }
 
-    void VulkanDescriptorHeap::CreateDescriptorSet(const std::string& name)
+    vk::DescriptorSetLayout VulkanDescriptorHeap::CreateSetLayout(vk::Device device)
     {
-        vk::Device logicalDevice = VulkanCast<vk::Device>(_device->GetNative());
-
         // One mutable-type array gives the flat index space that ResourceDescriptorHeap expects
-        const vk::MutableDescriptorTypeListEXT typeList =
-        {
-            .descriptorTypeCount = static_cast<std::uint32_t>(kMutableTypes.size()),
-            .pDescriptorTypes = kMutableTypes.data()
-        };
-
-        const vk::MutableDescriptorTypeCreateInfoEXT mutableInfo =
-        {
-            .mutableDescriptorTypeListCount = 1,
-            .pMutableDescriptorTypeLists = &typeList
-        };
-
         constexpr vk::DescriptorBindingFlags bindingFlags =
             vk::DescriptorBindingFlagBits::ePartiallyBound |
             vk::DescriptorBindingFlagBits::eUpdateAfterBind |
@@ -264,7 +266,7 @@ namespace rhi::vulkan
 
         const vk::DescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo =
         {
-            .pNext = &mutableInfo,
+            .pNext = &kMutableInfo,
             .bindingCount = 1,
             .pBindingFlags = &bindingFlags
         };
@@ -273,7 +275,7 @@ namespace rhi::vulkan
         {
             .binding = 0,
             .descriptorType = vk::DescriptorType::eMutableEXT,
-            .descriptorCount = _description.NumDescriptors,
+            .descriptorCount = kMaxBindlessDescriptors,
             .stageFlags = vk::ShaderStageFlagBits::eAll
         };
 
@@ -285,19 +287,29 @@ namespace rhi::vulkan
             .pBindings = &binding
         };
 
-        auto [layoutResult, layout] = logicalDevice.createDescriptorSetLayout(layoutInfo);
+        auto [layoutResult, layout] = device.createDescriptorSetLayout(layoutInfo);
         VK_CHECK(layoutResult, "Failed to create bindless descriptor set layout");
-        _layout = layout;
+
+        return layout;
+    }
+
+    void VulkanDescriptorHeap::CreateDescriptorSet(const std::string& name)
+    {
+        ASSERT(_description.NumDescriptors <= kMaxBindlessDescriptors, "Descriptor heap is larger than the bindless set layout allows.");
+
+        vk::Device logicalDevice = VulkanCast<vk::Device>(_device->GetNative());
+
+        _layout = CreateSetLayout(logicalDevice);
 
         const vk::DescriptorPoolSize poolSize =
         {
             .type = vk::DescriptorType::eMutableEXT,
-            .descriptorCount = _description.NumDescriptors
+            .descriptorCount = kMaxBindlessDescriptors
         };
 
         const vk::DescriptorPoolCreateInfo poolInfo =
         {
-            .pNext = &mutableInfo,
+            .pNext = &kMutableInfo,
             .flags = vk::DescriptorPoolCreateFlagBits::eUpdateAfterBind,
             .maxSets = 1,
             .poolSizeCount = 1,

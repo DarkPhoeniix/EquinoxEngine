@@ -8,7 +8,7 @@
     do { \
         if (!(statement)) \
         { \
-            logging::Logger::Instance().Log(logging::Level::Critical, "[%s (%u)] %s", __func__, __LINE__, message); \
+            logging::Logger::Instance().Log(logging::Level::Critical, "[{} ({})] {}", __func__, __LINE__, message); \
             __debugbreak(); \
         } \
     } while (0)
@@ -16,7 +16,7 @@
     do { \
         if (!(statement)) \
         { \
-            logging::Logger::Instance().Log(logging::Level::Error, "[%s (%u)] %s", __func__, __LINE__, message); \
+            logging::Logger::Instance().Log(logging::Level::Error, "[{} ({})] {}", __func__, __LINE__, message); \
             __debugbreak(); \
         } \
     } while (0)
@@ -24,18 +24,18 @@
     do { \
         if (FAILED(hResult)) \
         { \
-            logging::Logger::Instance().Log(logging::Level::Error, "[%s (%u)] %s \nError code: %u", __func__, __LINE__, hResult); \
+            logging::Logger::Instance().Log(logging::Level::Error, "[{} ({})] {} \nError code: {:#010x}", __func__, __LINE__, message, static_cast<unsigned long>(hResult)); \
             __debugbreak(); \
         } \
     } while (0)
 #define UNREACHABLE(message) \
     do { \
-        logging::Logger::Instance().Log(logging::Level::Critical, "[%s (%u)] %s", __func__, __LINE__, message); \
+        logging::Logger::Instance().Log(logging::Level::Critical, "[{} ({})] {}", __func__, __LINE__, message); \
         __debugbreak(); \
     } while (0)
 #define NOT_IMPLEMENTED() \
     do { \
-        logging::Logger::Instance().Log(logging::Level::Critical, "[%s (%u)] NOT IMPLEMENTED!", __func__, __LINE__); \
+        logging::Logger::Instance().Log(logging::Level::Critical, "[{} ({})] NOT IMPLEMENTED!", __func__, __LINE__); \
         __debugbreak(); \
     } while (0)
 #else
