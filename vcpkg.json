@@ -30,6 +30,7 @@
       "dependencies": [
         "vulkan",
         "vulkan-memory-allocator",
+        "directx-dxc",
         {
           "name": "imgui",
           "features": [

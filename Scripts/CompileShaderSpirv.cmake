@@ -1,7 +1,7 @@
 
 # The dxc.exe shipped with the Windows SDK is built without the SPIR-V backend, so the
-# compiler is taken from the Vulkan SDK instead of whatever comes first on PATH
-find_package(Vulkan REQUIRED COMPONENTS dxc dxc_exe)
+# compiler is taken from vcpkg instead of whatever comes first on PATH
+find_package(directx-dxc CONFIG REQUIRED)
 
 # Register-to-binding mapping expected by rhi::vulkan::VulkanPipelineState:
 #   set 0, binding 0     - b0, frame constants
@@ -24,7 +24,7 @@ function(CompileShaderSpirv output_directory shader_path shader_type optimizatio
 
     add_custom_command(
         TARGET Renderer POST_BUILD
-        COMMAND ${Vulkan_dxc_EXECUTABLE}
+        COMMAND ${DIRECTX_DXC_TOOL}
                 -spirv
                 -fspv-target-env=vulkan1.3
                 -fvk-use-dx-layout
