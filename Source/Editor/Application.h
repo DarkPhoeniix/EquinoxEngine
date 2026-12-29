@@ -25,6 +25,7 @@ struct ApplicationConfig
     std::wstring Name           = L""; // TODO: currently not used
     std::wstring ScenePath      = L"";
     bool VSync                  = false;
+    rhi::BackendAPI Backend     = rhi::BackendAPI::D3D12;
 };
 
 // Entry point of the application, responsible for initializing the application, creating the main window,
@@ -35,14 +36,14 @@ public:
     Application(const Application& copy) = delete;
     Application& operator=(const Application& copy) = delete;
 
-    static void Init(HINSTANCE hInstance);
+    static void Init(HINSTANCE hInstance, rhi::BackendAPI backend);
     int Run(const ApplicationConfig& config);
     static void Quit(int exitCode = 0);
 
     static Application* Instance();
 
 private:
-    Application(HINSTANCE hInstance);
+    Application(HINSTANCE hInstance, rhi::BackendAPI backend);
     ~Application();
 
     static std::unique_ptr<core::Win32Window> CreateWin32Window(int width, int height, const std::wstring& title, bool vSync = false);

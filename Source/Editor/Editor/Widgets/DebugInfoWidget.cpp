@@ -9,6 +9,19 @@
 
 #include "Helpers/DebugInfo.h"
 
+namespace
+{
+    const char* GetBackendName(rhi::BackendAPI backend)
+    {
+        switch (backend)
+        {
+        case rhi::BackendAPI::D3D12:  return "D3D12";
+        case rhi::BackendAPI::Vulkan: return "Vulkan";
+        default:                      return "Unknown";
+        }
+    }
+} // namespace unnamed
+
 namespace gui
 {
     DebugInfoWidget::DebugInfoWidget(rhi::Device* device, Editor* editor)
@@ -35,6 +48,7 @@ namespace gui
         if (ImGui::BeginChild("Debug Info", {0,0}, ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY))
         {
             int id = 0;
+            ImGui::Text("Backend: %s", GetBackendName(_device->GetBackend()));
 #if ENABLE_CPU_PROFILING || ENABLE_GPU_PROFILING
             ImGui::Text("FPS: %i", DebugInfo::GetFPS());
             if (ImGui::TreeNode((void*)id++, "Frame Time: %.03f ms", DebugInfo::GetMsPerFrame()))

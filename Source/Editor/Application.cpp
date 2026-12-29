@@ -55,10 +55,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     return DefWindowProc(hwnd, message, wParam, lParam);
 }
 
-Application::Application(HINSTANCE hInstance)
+Application::Application(HINSTANCE hInstance, rhi::BackendAPI backend)
     : _hInstance(hInstance)
     , _currentFrame(nullptr)
-    , _device(rhi::CreateDevice(rhi::BackendAPI::D3D12))
+    , _device(rhi::CreateDevice(backend))
 {
     _frames.resize(rhi::BACK_BUFFER_COUNT);
     for (size_t i = 0; i < rhi::BACK_BUFFER_COUNT; ++i)
@@ -84,11 +84,9 @@ Application::~Application()
     _device.reset();
 }
 
-void Application::Init(HINSTANCE hInstance)
+void Application::Init(HINSTANCE hInstance, rhi::BackendAPI backend)
 {
-    logging::Logger::Init("engine.log");
-
-    _instance = new Application(hInstance);
+    _instance = new Application(hInstance, backend);
 }
 
 int Application::Run(const ApplicationConfig& config)
