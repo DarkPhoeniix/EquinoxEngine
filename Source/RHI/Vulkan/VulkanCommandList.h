@@ -2,8 +2,12 @@
 
 #include "RHI/CommandList.h"
 
+#include "VulkanHelpers.h"
+
 namespace rhi::vulkan
 {
+    class VulkanCommandSignature;
+
     class VulkanCommandList final : public rhi::CommandList
     {
     public:
@@ -108,6 +112,18 @@ namespace rhi::vulkan
         // Pushes root constants into the layout's push constant range; offset and numValues count 32-bit values
         void PushConstants(vk::PipelineLayout layout, std::uint32_t index, std::uint32_t numValues, const void* data, std::uint32_t offset);
 
+        // Indirect draws that VK_EXT_device_generated_commands turns into GPU commands. It needs scratch memory for them
+        void ExecuteGeneratedCommands(const VulkanCommandSignature& signature, std::uint32_t maxCommandCount, Buffer& argumentBuffer, Buffer* countBuffer, std::uint32_t argumentBufferOffset, std::uint32_t countBufferOffset);
+        vk::DeviceAddress AcquirePreprocessBuffer(const vk::MemoryRequirements& requirements);
+        void DestroyPreprocessBuffers();
+
+        struct PreprocessBuffer
+        {
+            vk::Buffer Handle;
+            VmaAllocation Allocation;
+            vk::DeviceSize Size;
+        };
+
         vk::CommandPool   _commandPool;
         vk::CommandBuffer _commandBuffer;
         CommandListType   _type;
@@ -118,13 +134,19 @@ namespace rhi::vulkan
         // Recorded by SetGraphicsPipelineState/SetComputePipelineState; descriptors are pushed with these layouts
         vk::PipelineLayout _graphicsPipelineLayout;
         vk::PipelineLayout _computePipelineLayout;
+        vk::Pipeline _graphicsPipeline;
 
         // Recorded by SetRenderTargets; a null depth image view means no depth attachment
         std::vector<vk::RenderingAttachmentInfo> _colorAttachments;
         vk::RenderingAttachmentInfo _depthAttachment;
         vk::Rect2D _renderArea;
+        std::uint32_t _layerCount;
         bool _isRendering;
         bool _usesSwapChainImage;
+
+        // Reused after a reset, when the GPU is done with them; the first _usedPreprocessBuffers are taken
+        std::vector<PreprocessBuffer> _preprocessBuffers;
+        std::uint32_t _usedPreprocessBuffers;
 
         rhi::Device* _device;
     };

@@ -79,6 +79,7 @@ namespace rhi::vulkan
         void* GetNative() const override;
         vk::Instance GetVulkanInstance() const;
         vk::PhysicalDevice GetPhysicalDevice() const;
+        VmaAllocator GetAllocator() const;
         SwapChain* GetSwapChain() const;
 
         // The set of static samplers (s0..s12) and its layout. It holds immutable samplers only, so it never changes

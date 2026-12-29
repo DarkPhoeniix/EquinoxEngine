@@ -544,8 +544,9 @@ namespace rhi::vulkan
         }
         if (has(ResourceState::IndirectArgument))
         {
-            info.Stage |= vk::PipelineStageFlagBits2::eDrawIndirect;
-            info.Access |= vk::AccessFlagBits2::eIndirectCommandRead;
+            // The preprocess stage reads the arguments of device generated commands
+            info.Stage |= vk::PipelineStageFlagBits2::eDrawIndirect | vk::PipelineStageFlagBits2::eCommandPreprocessEXT;
+            info.Access |= vk::AccessFlagBits2::eIndirectCommandRead | vk::AccessFlagBits2::eCommandPreprocessReadEXT;
         }
 
         if (info.Stage == vk::PipelineStageFlagBits2::eNone)

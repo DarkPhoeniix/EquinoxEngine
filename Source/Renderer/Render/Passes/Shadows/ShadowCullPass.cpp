@@ -202,7 +202,7 @@ namespace render
 				// Write all models bounding boxes to the buffer
 				for (size_t j = 0, count = 0; j < objectsNum; ++j)
 				{
-					if (std::shared_ptr<scene::Mesh> mesh = _scene->GetRootNodes()[j]->GetComponentAs<scene::Mesh>("Mesh"))
+					if (std::shared_ptr<scene::Mesh> mesh = meshes[j]->GetComponentAs<scene::Mesh>("Mesh"))
 					{
 						DirectX::XMVECTOR* data = aabbBuffer->Map<DirectX::XMVECTOR>();
 						scene::AABBVolume aabb = mesh->GlobalAABB;

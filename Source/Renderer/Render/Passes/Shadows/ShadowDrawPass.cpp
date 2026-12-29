@@ -113,6 +113,8 @@ namespace render
             GPU_SCOPED_EVENT(commandList, "Shadow Draw Pass (spot lights)", 1);
 
             commandList->SetGraphicsPipelineState(_spotLightShadowsPipeline.get());
+            // The commands carry this address too, but Vulkan can't change a CBV from an indirect command and uses the one bound here
+            commandList->SetGraphicsCBV(0, context.GetFrameBuffer());
 
             for (uint32_t lightIndex = 0; lightIndex < lightEntities.size(); ++lightIndex)
             {
@@ -169,6 +171,8 @@ namespace render
             size_t objectsNum = meshes.size();
 
             commandList->SetGraphicsPipelineState(_pointLightShadowsPipeline.get());
+            // The commands carry this address too, but Vulkan can't change a CBV from an indirect command and uses the one bound here
+            commandList->SetGraphicsCBV(0, context.GetFrameBuffer());
 
             for (uint32_t lightIndex = 0; lightIndex < lightEntities.size(); ++lightIndex)
             {

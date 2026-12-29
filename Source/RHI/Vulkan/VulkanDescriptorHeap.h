@@ -40,13 +40,16 @@ namespace rhi::vulkan
         vk::DescriptorSet GetDescriptorSet() const;
         vk::DescriptorSetLayout GetDescriptorSetLayout() const;
 
-        void SetImageView(std::uint32_t slot, vk::ImageView view, vk::Extent2D extent = {});
+        void SetImageView(std::uint32_t slot, vk::ImageView view, vk::Extent2D extent = {}, std::uint32_t layerCount = 1);
 
         vk::ImageView GetImageView(std::uint32_t slot) const;
         vk::Extent2D GetImageViewExtent(std::uint32_t slot) const;
+        std::uint32_t GetImageViewLayerCount(std::uint32_t slot) const;
 
         void WriteImageDescriptor(std::uint32_t slot, vk::ImageView view, vk::ImageLayout layout, vk::DescriptorType type);
         void WriteBufferDescriptor(std::uint32_t slot, vk::Buffer buffer, vk::DeviceSize offset, vk::DeviceSize range, vk::DescriptorType type);
+        // Append buffers keep their counter in a descriptor of its own, next to the one of the buffer
+        void WriteCounterDescriptor(std::uint32_t slot, vk::Buffer buffer, vk::DeviceSize offset);
 
     private:
         friend class VulkanDevice;
@@ -66,6 +69,7 @@ namespace rhi::vulkan
 
         std::vector<vk::ImageView> _imageViews;
         std::vector<vk::Extent2D> _imageViewExtents;
+        std::vector<std::uint32_t> _imageViewLayerCounts;
 
 #if ENABLE_DEBUG_NAMES
         std::string _name;

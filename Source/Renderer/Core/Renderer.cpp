@@ -67,9 +67,6 @@ namespace
 {
     constexpr char DEFAULT_SCENE_PATH[] = "Assets\\Sponza\\Sponza.scene";
 
-    // TODO: enable once Vulkan supports indirect draws and predication, which the shadow passes need.
-    // Until then nothing renders the shadow maps, so the lights are shaded as if they cast no shadows
-    constexpr bool ENABLE_SHADOW_PASSES = false;
 
     void CheckLightsNum(std::shared_ptr<scene::Entity> node, uint32_t& lightsNum)
     {
@@ -568,7 +565,7 @@ namespace render
                 .InnerAngle = std::cosf(XMConvertToRadians(lightComponent->InnerAngle * 0.5f)),
 
                 .Type = static_cast<std::uint32_t>(lightComponent->Type),
-                .CastShadows = (ENABLE_SHADOW_PASSES && lightComponent->CastShadows) ? 1u : 0u,
+                .CastShadows = lightComponent->CastShadows ? 1u : 0u,
 
                 .PerspectiveValues = { proj.r[2].m128_f32[2], proj.r[3].m128_f32[2] },
                 .ViewProj = views,
@@ -861,11 +858,8 @@ namespace render
             // Add passes to render graph
 
             _renderGraph->AddPass(std::make_shared<GeometryPass>(_device, _scene, _cameraComponent.get()));
-            if constexpr (ENABLE_SHADOW_PASSES)
-            {
-                _renderGraph->AddPass(std::make_shared<ShadowCullPass>(_device, _scene, _cameraComponent.get()));
-                _renderGraph->AddPass(std::make_shared<ShadowDrawPass>(_device, _scene, _cameraComponent.get()));
-            }
+            _renderGraph->AddPass(std::make_shared<ShadowCullPass>(_device, _scene, _cameraComponent.get()));
+            _renderGraph->AddPass(std::make_shared<ShadowDrawPass>(_device, _scene, _cameraComponent.get()));
             _renderGraph->AddPass(std::make_shared<AmbientLightingPass>(_device, _scene, _cameraComponent.get()));
             if (RenderSettings::UseSSAO())
             {

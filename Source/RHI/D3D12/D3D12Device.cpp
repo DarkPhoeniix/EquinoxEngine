@@ -301,6 +301,9 @@ namespace rhi::d3d12
 
     void D3D12Device::CreateBufferUAV(std::shared_ptr<Buffer> buffer, CPUDescriptor& descriptor, std::shared_ptr<Buffer> counterResource)
     {
+        // A buffer declared with a UAV counter offset keeps the counter inside itself, unless a separate counter resource is given
+        const bool hasOwnCounter = !counterResource && buffer->GetUAVCounterOffset() != std::uint32_t(-1);
+
         BufferView view(buffer.get(),
             ResourceViewType::UAV,
             buffer->GetSize(),
@@ -308,7 +311,8 @@ namespace rhi::d3d12
             0,
             buffer->GetElementCount(),
             buffer->GetStride(),
-            counterResource.get());
+            hasOwnCounter ? buffer.get() : counterResource.get(),
+            hasOwnCounter ? buffer->GetUAVCounterOffset() : 0);
 
         CreateBufferUAV(view, descriptor);
     }

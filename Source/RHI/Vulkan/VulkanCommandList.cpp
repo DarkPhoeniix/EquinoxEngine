@@ -19,6 +19,7 @@
 #include "StatisticsQuery.h"
 #include "Texture.h"
 
+#include <vma/vk_mem_alloc.h>
 #include <vulkan/vulkan_format_traits.hpp>
 
 #include <numeric>
@@ -88,6 +89,7 @@ namespace rhi::vulkan
         {
             vk::ImageView View;
             vk::Extent2D Extent;
+            std::uint32_t LayerCount;
         };
 
         AttachmentView GetAttachmentView(const CPUDescriptor& descriptor)
@@ -100,7 +102,7 @@ namespace rhi::vulkan
             const vk::ImageView imageView = heap->GetImageView(slot);
             ASSERT(imageView, "No attachment view has been created for this descriptor.");
 
-            return { .View = imageView, .Extent = heap->GetImageViewExtent(slot) };
+            return { .View = imageView, .Extent = heap->GetImageViewExtent(slot), .LayerCount = heap->GetImageViewLayerCount(slot) };
         }
     } // namespace unnamed
 
@@ -111,10 +113,13 @@ namespace rhi::vulkan
         , _boundDescriptorHeap(nullptr)
         , _graphicsPipelineLayout(nullptr)
         , _computePipelineLayout(nullptr)
+        , _graphicsPipeline(nullptr)
         , _depthAttachment()
         , _renderArea()
+        , _layerCount(1)
         , _isRendering(false)
         , _usesSwapChainImage(false)
+        , _usedPreprocessBuffers(0)
         , _device(device)
     {
         vk::Device vkDevice = VulkanCast<vk::Device>(device->GetNative());
@@ -150,11 +155,15 @@ namespace rhi::vulkan
         , _boundDescriptorHeap(std::exchange(other._boundDescriptorHeap, nullptr))
         , _graphicsPipelineLayout(std::exchange(other._graphicsPipelineLayout, nullptr))
         , _computePipelineLayout(std::exchange(other._computePipelineLayout, nullptr))
+        , _graphicsPipeline(std::exchange(other._graphicsPipeline, nullptr))
         , _colorAttachments(std::move(other._colorAttachments))
         , _depthAttachment(other._depthAttachment)
         , _renderArea(other._renderArea)
+        , _layerCount(other._layerCount)
         , _isRendering(std::exchange(other._isRendering, false))
         , _usesSwapChainImage(std::exchange(other._usesSwapChainImage, false))
+        , _preprocessBuffers(std::exchange(other._preprocessBuffers, {}))
+        , _usedPreprocessBuffers(std::exchange(other._usedPreprocessBuffers, 0))
         , _device(other._device)
     {
     }
@@ -162,6 +171,8 @@ namespace rhi::vulkan
     VulkanCommandList::~VulkanCommandList()
     {
         vk::Device vkDevice = VulkanCast<vk::Device>(_device->GetNative());
+
+        DestroyPreprocessBuffers();
 
         if (_commandBuffer)
         {
@@ -183,11 +194,15 @@ namespace rhi::vulkan
             _boundDescriptorHeap = std::exchange(other._boundDescriptorHeap, nullptr);
             _graphicsPipelineLayout = std::exchange(other._graphicsPipelineLayout, nullptr);
             _computePipelineLayout  = std::exchange(other._computePipelineLayout, nullptr);
+            _graphicsPipeline = std::exchange(other._graphicsPipeline, nullptr);
             _colorAttachments = std::move(other._colorAttachments);
             _depthAttachment  = other._depthAttachment;
             _renderArea       = other._renderArea;
+            _layerCount       = other._layerCount;
             _isRendering      = std::exchange(other._isRendering, false);
             _usesSwapChainImage = std::exchange(other._usesSwapChainImage, false);
+            _preprocessBuffers = std::exchange(other._preprocessBuffers, {});
+            _usedPreprocessBuffers = std::exchange(other._usedPreprocessBuffers, 0);
             _device           = other._device;
         }
 
@@ -226,9 +241,12 @@ namespace rhi::vulkan
         _boundDescriptorHeap = nullptr;
         _graphicsPipelineLayout = nullptr;
         _computePipelineLayout = nullptr;
+        _graphicsPipeline = nullptr;
+        _usedPreprocessBuffers = 0;
         _colorAttachments.clear();
         _depthAttachment = vk::RenderingAttachmentInfo{};
         _renderArea = vk::Rect2D{};
+        _layerCount = 1;
         _isRendering = false;
         _usesSwapChainImage = false;
     }
@@ -488,7 +506,17 @@ namespace rhi::vulkan
                                   region);
     }
 
-    void VulkanCommandList::CopyBufferRegion(std::shared_ptr<Buffer>, std::shared_ptr<Buffer>, uint32_t, uint32_t, uint32_t)                          { NOT_IMPLEMENTED(); }
+    void VulkanCommandList::CopyBufferRegion(std::shared_ptr<Buffer> sourceResource, std::shared_ptr<Buffer> destinationResource, uint32_t numBytes, uint32_t sourceOffset, uint32_t destinationOffset)
+    {
+        EndRendering();
+
+        const vk::BufferCopy region = { .srcOffset = sourceOffset, .dstOffset = destinationOffset, .size = numBytes };
+
+        _commandBuffer.copyBuffer(VulkanCast<vk::Buffer>(sourceResource->GetNative()),
+                                  VulkanCast<vk::Buffer>(destinationResource->GetNative()),
+                                  region);
+    }
+
     void VulkanCommandList::CopyTextureRegion(std::shared_ptr<Texture>, std::shared_ptr<Texture>, uint32_t, uint32_t, uint32_t)                       { NOT_IMPLEMENTED(); }
 
     void VulkanCommandList::CopyTexture(std::shared_ptr<Texture> sourceResource, std::shared_ptr<Texture> destinationResource)
@@ -657,6 +685,7 @@ namespace rhi::vulkan
     void VulkanCommandList::SetGraphicsPipelineState(rhi::PipelineState* pipelineState)
     {
 		_commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, VulkanCast<vk::Pipeline>(pipelineState->GetNative()));
+        _graphicsPipeline = VulkanCast<vk::Pipeline>(pipelineState->GetNative());
         _graphicsPipelineLayout = static_cast<VulkanPipelineState*>(pipelineState)->GetPipelineLayout();
         BindStaticSamplers(vk::PipelineBindPoint::eGraphics, _graphicsPipelineLayout);
         BindDescriptorHeap(vk::PipelineBindPoint::eGraphics, _graphicsPipelineLayout);
@@ -716,10 +745,12 @@ namespace rhi::vulkan
         _depthAttachment = vk::RenderingAttachmentInfo{};
 
         vk::Extent2D extent = { std::numeric_limits<std::uint32_t>::max(), std::numeric_limits<std::uint32_t>::max() };
-        auto fitExtent = [&extent](vk::Extent2D attachmentExtent)
+        std::uint32_t layerCount = std::numeric_limits<std::uint32_t>::max();
+        auto fitExtent = [&extent, &layerCount](const AttachmentView& attachment)
         {
-            extent.width = std::min(extent.width, attachmentExtent.width);
-            extent.height = std::min(extent.height, attachmentExtent.height);
+            extent.width = std::min(extent.width, attachment.Extent.width);
+            extent.height = std::min(extent.height, attachment.Extent.height);
+            layerCount = std::min(layerCount, attachment.LayerCount);
         };
 
         _colorAttachments.reserve(renderTargetViews.size());
@@ -735,7 +766,7 @@ namespace rhi::vulkan
                 .storeOp = vk::AttachmentStoreOp::eStore
             });
 
-            fitExtent(attachment.Extent);
+            fitExtent(attachment);
         }
 
         if (depthStencilView)
@@ -750,13 +781,14 @@ namespace rhi::vulkan
                 .storeOp = vk::AttachmentStoreOp::eStore
             };
 
-            fitExtent(attachment.Extent);
+            fitExtent(attachment);
         }
 
         const bool hasAttachments = !_colorAttachments.empty() || _depthAttachment.imageView;
         _renderArea = hasAttachments
             ? vk::Rect2D{ .offset = { 0, 0 }, .extent = extent }
             : vk::Rect2D{};
+        _layerCount = hasAttachments ? layerCount : 1;
     }
 
     void VulkanCommandList::BeginRendering()
@@ -771,7 +803,7 @@ namespace rhi::vulkan
         const vk::RenderingInfo renderingInfo =
         {
             .renderArea = _renderArea,
-            .layerCount = 1,
+            .layerCount = _layerCount,
             .colorAttachmentCount = static_cast<std::uint32_t>(_colorAttachments.size()),
             .pColorAttachments = _colorAttachments.data(),
             .pDepthAttachment = _depthAttachment.imageView ? &_depthAttachment : nullptr
@@ -843,7 +875,7 @@ namespace rhi::vulkan
         const vk::RenderingInfo renderingInfo =
         {
             .renderArea = renderArea,
-            .layerCount = 1,
+            .layerCount = heap->GetImageViewLayerCount(slot),
             .colorAttachmentCount = 1,
             .pColorAttachments = &attachmentInfo
         };
@@ -880,7 +912,7 @@ namespace rhi::vulkan
         const vk::RenderingInfo renderingInfo =
         {
             .renderArea = renderArea,
-            .layerCount = 1,
+            .layerCount = heap->GetImageViewLayerCount(slot),
             .pDepthAttachment = clearDepth ? &attachmentInfo : nullptr,
             .pStencilAttachment = clearStencil ? &attachmentInfo : nullptr
         };
@@ -905,8 +937,15 @@ namespace rhi::vulkan
 		_commandBuffer.dispatch(xThreadGroupsCount, yThreadGroupsCount, zThreadGroupsCount);
     }
 
-    void VulkanCommandList::ExecuteIndirect(rhi::CommandSignature* commandSignature, std::uint32_t maxCommandCount, std::shared_ptr<Buffer> argumentBuffer, std::shared_ptr<Buffer> countBuffer, std::uint32_t argumentBufferOffset, std::uint32_t)
+    void VulkanCommandList::ExecuteIndirect(rhi::CommandSignature* commandSignature, std::uint32_t maxCommandCount, std::shared_ptr<Buffer> argumentBuffer, std::shared_ptr<Buffer> countBuffer, std::uint32_t argumentBufferOffset, std::uint32_t countBufferOffset)
     {
+        const auto* signature = static_cast<VulkanCommandSignature*>(commandSignature);
+        if (signature->GetIndirectCommandsLayout())
+        {
+            ExecuteGeneratedCommands(*signature, maxCommandCount, *argumentBuffer, countBuffer.get(), argumentBufferOffset, countBufferOffset);
+            return;
+        }
+
         if (countBuffer)
         {
             // TODO: Vulkan has no core indirect dispatch that reads the number of commands from a buffer
@@ -917,11 +956,111 @@ namespace rhi::vulkan
         EndRendering();
 
         const vk::Buffer arguments = VulkanCast<vk::Buffer>(argumentBuffer->GetNative());
-        const vk::DeviceSize stride = static_cast<VulkanCommandSignature*>(commandSignature)->GetStride();
+        const vk::DeviceSize stride = signature->GetStride();
         for (std::uint32_t i = 0; i < maxCommandCount; ++i)
         {
             _commandBuffer.dispatchIndirect(arguments, argumentBufferOffset + i * stride);
         }
+    }
+
+    void VulkanCommandList::ExecuteGeneratedCommands(const VulkanCommandSignature& signature, std::uint32_t maxCommandCount, Buffer& argumentBuffer, Buffer* countBuffer, std::uint32_t argumentBufferOffset, std::uint32_t countBufferOffset)
+    {
+        ASSERT(_graphicsPipeline, "Indirect draws need a graphics pipeline state to be set.");
+
+        // D3D12 accepts zero commands, Vulkan doesn't
+        if (maxCommandCount == 0)
+        {
+            return;
+        }
+
+        const vk::GeneratedCommandsPipelineInfoEXT pipelineInfo = { .pipeline = _graphicsPipeline };
+
+        const vk::GeneratedCommandsMemoryRequirementsInfoEXT requirementsInfo =
+        {
+            .pNext = &pipelineInfo,
+            .indirectCommandsLayout = signature.GetIndirectCommandsLayout(),
+            .maxSequenceCount = maxCommandCount
+        };
+        const vk::MemoryRequirements requirements = VulkanCast<vk::Device>(_device->GetNative())
+            .getGeneratedCommandsMemoryRequirementsEXT(requirementsInfo).memoryRequirements;
+
+        const vk::GeneratedCommandsInfoEXT generatedCommandsInfo =
+        {
+            .pNext = &pipelineInfo,
+            .shaderStages = vk::ShaderStageFlagBits::eAllGraphics,
+            .indirectCommandsLayout = signature.GetIndirectCommandsLayout(),
+            .indirectAddress = argumentBuffer.GetVirtualAddress(argumentBufferOffset),
+            .indirectAddressSize = static_cast<vk::DeviceSize>(maxCommandCount) * signature.GetStride(),
+            .preprocessAddress = (requirements.size > 0) ? AcquirePreprocessBuffer(requirements) : 0,
+            .preprocessSize = requirements.size,
+            .maxSequenceCount = maxCommandCount,
+            .sequenceCountAddress = countBuffer ? countBuffer->GetVirtualAddress(countBufferOffset) : 0
+        };
+
+        BeginRendering();
+
+        // As in D3D12, the bindings that the commands change have to be set again afterwards
+        _commandBuffer.executeGeneratedCommandsEXT(vk::False, generatedCommandsInfo);
+    }
+
+    vk::DeviceAddress VulkanCommandList::AcquirePreprocessBuffer(const vk::MemoryRequirements& requirements)
+    {
+        const VmaAllocator allocator = static_cast<VulkanDevice*>(_device)->GetAllocator();
+
+        if (_usedPreprocessBuffers == _preprocessBuffers.size())
+        {
+            _preprocessBuffers.emplace_back();
+        }
+
+        PreprocessBuffer& preprocessBuffer = _preprocessBuffers[_usedPreprocessBuffers++];
+        if (preprocessBuffer.Size < requirements.size)
+        {
+            if (preprocessBuffer.Handle)
+            {
+                vmaDestroyBuffer(allocator, preprocessBuffer.Handle, preprocessBuffer.Allocation);
+            }
+
+            // The preprocess usage only exists in the extended flags, which replace the ones in the create info
+            const vk::BufferUsageFlags2CreateInfo usageInfo =
+            {
+                .usage = vk::BufferUsageFlagBits2::ePreprocessBufferEXT | vk::BufferUsageFlagBits2::eShaderDeviceAddress
+            };
+            const vk::BufferCreateInfo createInfo =
+            {
+                .pNext = &usageInfo,
+                .size = requirements.size,
+                .usage = vk::BufferUsageFlagBits::eShaderDeviceAddress,
+                .sharingMode = vk::SharingMode::eExclusive
+            };
+
+            VmaAllocationCreateInfo allocationInfo = {};
+            allocationInfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+            allocationInfo.memoryTypeBits = requirements.memoryTypeBits;
+
+            VkBuffer buffer = VK_NULL_HANDLE;
+            const VkResult result = vmaCreateBufferWithAlignment(allocator,
+                reinterpret_cast<const VkBufferCreateInfo*>(&createInfo),
+                &allocationInfo,
+                requirements.alignment,
+                &buffer,
+                &preprocessBuffer.Allocation,
+                nullptr);
+            VK_CHECK(static_cast<vk::Result>(result), "Failed to allocate a preprocess buffer");
+
+            preprocessBuffer.Handle = buffer;
+            preprocessBuffer.Size = requirements.size;
+        }
+
+        return VulkanCast<vk::Device>(_device->GetNative()).getBufferAddress({ .buffer = preprocessBuffer.Handle });
+    }
+
+    void VulkanCommandList::DestroyPreprocessBuffers()
+    {
+        for (const PreprocessBuffer& preprocessBuffer : _preprocessBuffers)
+        {
+            vmaDestroyBuffer(static_cast<VulkanDevice*>(_device)->GetAllocator(), preprocessBuffer.Handle, preprocessBuffer.Allocation);
+        }
+        _preprocessBuffers.clear();
     }
 
     void VulkanCommandList::SetDescriptorHeaps(rhi::DescriptorHeap* descriptorHeap)

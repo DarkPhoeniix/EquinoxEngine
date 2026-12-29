@@ -59,6 +59,7 @@ namespace rhi::vulkan
             vk::KHRDynamicRenderingExtensionName,   // core in Vulkan 1.3
             vk::EXTDescriptorIndexingExtensionName, // core in Vulkan 1.2
             vk::EXTMutableDescriptorTypeExtensionName,
+            vk::EXTDeviceGeneratedCommandsExtensionName, // Indirect commands that change bindings
         };
 
         // Instance-scoped validation layers
@@ -426,9 +427,9 @@ namespace rhi::vulkan
         return std::unique_ptr<TimestampQuery>(new VulkanTimestampQuery(this, timestampsCount, name));
     }
 
-    std::unique_ptr<CommandSignature> VulkanDevice::CreateCommandSignature(const std::vector<IndirectArgumentDescription>& arguments, PipelineState*, const std::string&)
+    std::unique_ptr<CommandSignature> VulkanDevice::CreateCommandSignature(const std::vector<IndirectArgumentDescription>& arguments, PipelineState* pipelineState, const std::string& name)
     {
-        return std::unique_ptr<CommandSignature>(new VulkanCommandSignature(arguments));
+        return std::unique_ptr<CommandSignature>(new VulkanCommandSignature(this, arguments, pipelineState, name));
     }
 
     std::unique_ptr<SwapChain> VulkanDevice::CreateSwapChain(void* windowHandle, std::uint32_t width, std::uint32_t height, bool vSync)
@@ -488,6 +489,9 @@ namespace rhi::vulkan
 
     void VulkanDevice::CreateBufferUAV(std::shared_ptr<Buffer> resource, CPUDescriptor& descriptor, std::shared_ptr<Buffer> counterResource)
     {
+        // A buffer declared with a UAV counter offset keeps the counter inside itself, unless a separate counter resource is given
+        const bool hasOwnCounter = !counterResource && resource->GetUAVCounterOffset() != std::uint32_t(-1);
+
         BufferView view(resource.get(),
             ResourceViewType::UAV,
             resource->GetSize(),
@@ -495,7 +499,8 @@ namespace rhi::vulkan
             0,
             resource->GetElementCount(),
             resource->GetStride(),
-            counterResource.get());
+            hasOwnCounter ? resource.get() : counterResource.get(),
+            hasOwnCounter ? resource->GetUAVCounterOffset() : 0);
 
         CreateBufferUAV(view, descriptor);
     }
@@ -607,12 +612,17 @@ namespace rhi::vulkan
         auto* heap = static_cast<VulkanDescriptorHeap*>(descriptor.Heap);
         ASSERT(heap, "Descriptor was not issued by a heap.");
 
-        // A UAV counter needs its own descriptor in Vulkan, not an offset into this one
-        heap->WriteBufferDescriptor(static_cast<std::uint32_t>(descriptor.ptr),
+        const std::uint32_t slot = static_cast<std::uint32_t>(descriptor.ptr);
+        heap->WriteBufferDescriptor(slot,
             VulkanCast<vk::Buffer>(view.GetBuffer()->GetNative()),
             view.GetOffset(),
             view.GetSize(),
             vk::DescriptorType::eStorageBuffer);
+
+        if (view.GetCounterResource())
+        {
+            heap->WriteCounterDescriptor(slot, VulkanCast<vk::Buffer>(view.GetCounterResource()->GetNative()), view.GetUAVCounterOffset());
+        }
     }
 
     void VulkanDevice::CreateTextureRTV(const TextureView& view, CPUDescriptor& descriptor)
@@ -622,7 +632,8 @@ namespace rhi::vulkan
 
         heap->SetImageView(static_cast<std::uint32_t>(descriptor.ptr),
             CreateImageView(view),
-            { view.GetTexture()->GetWidth(), view.GetTexture()->GetHeight() });
+            { view.GetTexture()->GetWidth(), view.GetTexture()->GetHeight() },
+            std::max(view.GetArraySize(), 1u));
     }
 
     void VulkanDevice::CreateTextureDSV(const TextureView& view, CPUDescriptor& descriptor)
@@ -632,7 +643,8 @@ namespace rhi::vulkan
 
         heap->SetImageView(static_cast<std::uint32_t>(descriptor.ptr),
             CreateImageView(view),
-            { view.GetTexture()->GetWidth(), view.GetTexture()->GetHeight() });
+            { view.GetTexture()->GetWidth(), view.GetTexture()->GetHeight() },
+            std::max(view.GetArraySize(), 1u));
     }
 
     void VulkanDevice::CreateTextureSRV(const TextureView& view, CPUDescriptor& descriptor)
@@ -757,6 +769,11 @@ namespace rhi::vulkan
     vk::PhysicalDevice VulkanDevice::GetPhysicalDevice() const
     {
         return _physicalDevice;
+    }
+
+    VmaAllocator VulkanDevice::GetAllocator() const
+    {
+        return _allocator;
     }
 
     SwapChain* VulkanDevice::GetSwapChain() const
@@ -958,7 +975,8 @@ namespace rhi::vulkan
             vk::PhysicalDeviceVulkan13Features,
             vk::PhysicalDeviceVulkan14Features,
             vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT,
-            vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT>
+            vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT,
+            vk::PhysicalDeviceDeviceGeneratedCommandsFeaturesEXT>
             featureChain = {
                 {.features = {
                     .geometryShader = true,            // Debug draw and point light shadow passes
@@ -993,10 +1011,12 @@ namespace rhi::vulkan
                 },
                 {                                      // Vulkan 1.4
                     .bresenhamLines = true,            // Lines cover the same pixels as in D3D12
+                    .maintenance5 = true,              // Buffer usage flags of device generated commands
                     .pushDescriptor = true             // Root CBVs (b0) are pushed into set 0
                 },
                 {.extendedDynamicState = true},        // Enable extended dynamic state from the extension
-                {.mutableDescriptorType = true}        // One descriptor array holding mixed types
+                {.mutableDescriptorType = true},       // One descriptor array holding mixed types
+                {.deviceGeneratedCommands = true}      // Indirect draws that change buffers and root constants (shadow passes)
         };
 
         vk::DeviceCreateInfo deviceCreateInfo = 
@@ -1127,7 +1147,8 @@ namespace rhi::vulkan
             vk::PhysicalDeviceVulkan13Features,
             vk::PhysicalDeviceVulkan14Features,
             vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT,
-            vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT>();
+            vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT,
+            vk::PhysicalDeviceDeviceGeneratedCommandsFeaturesEXT>();
 
         const auto& vulkan11 = features.template get<vk::PhysicalDeviceVulkan11Features>();
         const auto& vulkan12 = features.template get<vk::PhysicalDeviceVulkan12Features>();
@@ -1135,18 +1156,21 @@ namespace rhi::vulkan
         const auto& vulkan14 = features.template get<vk::PhysicalDeviceVulkan14Features>();
         const auto& dynamicState = features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
         const auto& mutableType = features.template get<vk::PhysicalDeviceMutableDescriptorTypeFeaturesEXT>();
+        const auto& generatedCommands = features.template get<vk::PhysicalDeviceDeviceGeneratedCommandsFeaturesEXT>();
         const auto& core = features.template get<vk::PhysicalDeviceFeatures2>().features;
 
-        const std::array<std::pair<const char*, bool>, 23> required =
+        const std::array<std::pair<const char*, bool>, 25> required =
         {{
             { "shaderDrawParameters",                          bool(vulkan11.shaderDrawParameters) },
             { "dynamicRendering",                              bool(vulkan13.dynamicRendering) },
             { "robustImageAccess",                             bool(vulkan13.robustImageAccess) },
             { "synchronization2",                              bool(vulkan13.synchronization2) },
             { "bresenhamLines",                                bool(vulkan14.bresenhamLines) },
+            { "maintenance5",                                  bool(vulkan14.maintenance5) },
             { "pushDescriptor",                                bool(vulkan14.pushDescriptor) },
             { "extendedDynamicState",                          bool(dynamicState.extendedDynamicState) },
             { "mutableDescriptorType",                         bool(mutableType.mutableDescriptorType) },
+            { "deviceGeneratedCommands",                       bool(generatedCommands.deviceGeneratedCommands) },
             { "descriptorBindingPartiallyBound",               bool(vulkan12.descriptorBindingPartiallyBound) },
             { "descriptorBindingSampledImageUpdateAfterBind",  bool(vulkan12.descriptorBindingSampledImageUpdateAfterBind) },
             { "descriptorBindingStorageBufferUpdateAfterBind", bool(vulkan12.descriptorBindingStorageBufferUpdateAfterBind) },

@@ -13,6 +13,10 @@ namespace rhi::vulkan
         // pipelines are created without knowing the heap, so it can't depend on the size of the heap
         constexpr std::uint32_t kMaxBindlessDescriptors = 1u << 14;
 
+        // Bindings of the bindless set, as given to DXC in CompileShaderSpirv.cmake
+        constexpr std::uint32_t kResourceBinding = 0;
+        constexpr std::uint32_t kCounterBinding = 1;
+
         const std::array<vk::DescriptorType, 4> kMutableTypes =
         {
             vk::DescriptorType::eSampledImage,
@@ -42,6 +46,7 @@ namespace rhi::vulkan
         , _set(nullptr)
         , _imageViews(description.NumDescriptors, nullptr)
         , _imageViewExtents(description.NumDescriptors)
+        , _imageViewLayerCounts(description.NumDescriptors, 1)
 #if ENABLE_DEBUG_NAMES
         , _name(name)
 #endif // ENABLE_DEBUG_NAMES
@@ -60,6 +65,7 @@ namespace rhi::vulkan
         , _set(std::exchange(other._set, nullptr))
         , _imageViews(std::move(other._imageViews))
         , _imageViewExtents(std::move(other._imageViewExtents))
+        , _imageViewLayerCounts(std::move(other._imageViewLayerCounts))
 #if ENABLE_DEBUG_NAMES
         , _name(std::move(other._name))
 #endif // ENABLE_DEBUG_NAMES
@@ -98,6 +104,7 @@ namespace rhi::vulkan
             _set = std::exchange(other._set, nullptr);
             _imageViews = std::move(other._imageViews);
             _imageViewExtents = std::move(other._imageViewExtents);
+            _imageViewLayerCounts = std::move(other._imageViewLayerCounts);
 #if ENABLE_DEBUG_NAMES
             _name = std::move(other._name);
 #endif // ENABLE_DEBUG_NAMES
@@ -178,7 +185,7 @@ namespace rhi::vulkan
         return _layout;
     }
 
-    void VulkanDescriptorHeap::SetImageView(std::uint32_t slot, vk::ImageView view, vk::Extent2D extent)
+    void VulkanDescriptorHeap::SetImageView(std::uint32_t slot, vk::ImageView view, vk::Extent2D extent, std::uint32_t layerCount)
     {
         ASSERT(slot < _imageViews.size(), "Descriptor slot is out of bounds for the heap.");
 
@@ -190,6 +197,7 @@ namespace rhi::vulkan
 
         _imageViews[slot] = view;
         _imageViewExtents[slot] = extent;
+        _imageViewLayerCounts[slot] = layerCount;
     }
 
     vk::ImageView VulkanDescriptorHeap::GetImageView(std::uint32_t slot) const
@@ -202,6 +210,12 @@ namespace rhi::vulkan
     {
         ASSERT(slot < _imageViewExtents.size(), "Descriptor slot is out of bounds for the heap.");
         return _imageViewExtents[slot];
+    }
+
+    std::uint32_t VulkanDescriptorHeap::GetImageViewLayerCount(std::uint32_t slot) const
+    {
+        ASSERT(slot < _imageViewLayerCounts.size(), "Descriptor slot is out of bounds for the heap.");
+        return _imageViewLayerCounts[slot];
     }
 
     void VulkanDescriptorHeap::WriteImageDescriptor(std::uint32_t slot, vk::ImageView view, vk::ImageLayout layout, vk::DescriptorType type)
@@ -219,7 +233,7 @@ namespace rhi::vulkan
         const vk::WriteDescriptorSet write =
         {
             .dstSet = _set,
-            .dstBinding = 0,
+            .dstBinding = kResourceBinding,
             .dstArrayElement = slot,
             .descriptorCount = 1,
             .descriptorType = type,
@@ -245,7 +259,7 @@ namespace rhi::vulkan
         const vk::WriteDescriptorSet write =
         {
             .dstSet = _set,
-            .dstBinding = 0,
+            .dstBinding = kResourceBinding,
             .dstArrayElement = slot,
             .descriptorCount = 1,
             .descriptorType = type,
@@ -256,35 +270,71 @@ namespace rhi::vulkan
         logicalDevice.updateDescriptorSets(write, {});
     }
 
+    void VulkanDescriptorHeap::WriteCounterDescriptor(std::uint32_t slot, vk::Buffer buffer, vk::DeviceSize offset)
+    {
+        ASSERT(_set, "Trying to write a descriptor into a heap that has no descriptor set.");
+        ASSERT(slot < _description.NumDescriptors, "Descriptor slot is out of bounds for the heap.");
+
+        const vk::DescriptorBufferInfo bufferInfo =
+        {
+            .buffer = buffer,
+            .offset = offset,
+            .range = sizeof(std::uint32_t)
+        };
+
+        const vk::WriteDescriptorSet write =
+        {
+            .dstSet = _set,
+            .dstBinding = kCounterBinding,
+            .dstArrayElement = slot,
+            .descriptorCount = 1,
+            .descriptorType = vk::DescriptorType::eStorageBuffer,
+            .pBufferInfo = &bufferInfo
+        };
+
+        vk::Device logicalDevice = VulkanCast<vk::Device>(_device->GetNative());
+        logicalDevice.updateDescriptorSets(write, {});
+    }
+
     vk::DescriptorSetLayout VulkanDescriptorHeap::CreateSetLayout(vk::Device device)
     {
-        // One mutable-type array gives the flat index space that ResourceDescriptorHeap expects
-        constexpr vk::DescriptorBindingFlags bindingFlags =
+        constexpr vk::DescriptorBindingFlags kBindlessFlags =
             vk::DescriptorBindingFlagBits::ePartiallyBound |
             vk::DescriptorBindingFlagBits::eUpdateAfterBind |
             vk::DescriptorBindingFlagBits::eUpdateUnusedWhilePending;
+        constexpr std::array<vk::DescriptorBindingFlags, 2> bindingFlags = { kBindlessFlags, kBindlessFlags };
 
         const vk::DescriptorSetLayoutBindingFlagsCreateInfo bindingFlagsInfo =
         {
             .pNext = &kMutableInfo,
-            .bindingCount = 1,
-            .pBindingFlags = &bindingFlags
+            .bindingCount = static_cast<std::uint32_t>(bindingFlags.size()),
+            .pBindingFlags = bindingFlags.data()
         };
 
-        const vk::DescriptorSetLayoutBinding binding =
-        {
-            .binding = 0,
-            .descriptorType = vk::DescriptorType::eMutableEXT,
-            .descriptorCount = kMaxBindlessDescriptors,
-            .stageFlags = vk::ShaderStageFlagBits::eAll
-        };
+        const std::array<vk::DescriptorSetLayoutBinding, 2> bindings =
+        {{
+            // One mutable-type array gives the flat index space that ResourceDescriptorHeap expects
+            {
+                .binding = kResourceBinding,
+                .descriptorType = vk::DescriptorType::eMutableEXT,
+                .descriptorCount = kMaxBindlessDescriptors,
+                .stageFlags = vk::ShaderStageFlagBits::eAll
+            },
+            // Append buffer counters use the same index, so this array is just as large, but it stays mostly empty
+            {
+                .binding = kCounterBinding,
+                .descriptorType = vk::DescriptorType::eStorageBuffer,
+                .descriptorCount = kMaxBindlessDescriptors,
+                .stageFlags = vk::ShaderStageFlagBits::eAll
+            }
+        }};
 
         const vk::DescriptorSetLayoutCreateInfo layoutInfo =
         {
             .pNext = &bindingFlagsInfo,
             .flags = vk::DescriptorSetLayoutCreateFlagBits::eUpdateAfterBindPool,
-            .bindingCount = 1,
-            .pBindings = &binding
+            .bindingCount = static_cast<std::uint32_t>(bindings.size()),
+            .pBindings = bindings.data()
         };
 
         auto [layoutResult, layout] = device.createDescriptorSetLayout(layoutInfo);
@@ -301,19 +351,19 @@ namespace rhi::vulkan
 
         _layout = CreateSetLayout(logicalDevice);
 
-        const vk::DescriptorPoolSize poolSize =
-        {
-            .type = vk::DescriptorType::eMutableEXT,
-            .descriptorCount = kMaxBindlessDescriptors
-        };
+        const std::array<vk::DescriptorPoolSize, 2> poolSizes =
+        {{
+            { .type = vk::DescriptorType::eMutableEXT, .descriptorCount = kMaxBindlessDescriptors },
+            { .type = vk::DescriptorType::eStorageBuffer, .descriptorCount = kMaxBindlessDescriptors }
+        }};
 
         const vk::DescriptorPoolCreateInfo poolInfo =
         {
             .pNext = &kMutableInfo,
             .flags = vk::DescriptorPoolCreateFlagBits::eUpdateAfterBind,
             .maxSets = 1,
-            .poolSizeCount = 1,
-            .pPoolSizes = &poolSize
+            .poolSizeCount = static_cast<std::uint32_t>(poolSizes.size()),
+            .pPoolSizes = poolSizes.data()
         };
 
         auto [poolResult, pool] = logicalDevice.createDescriptorPool(poolInfo);
