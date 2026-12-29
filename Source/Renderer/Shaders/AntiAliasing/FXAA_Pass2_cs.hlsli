@@ -19,7 +19,7 @@ struct PassConstants
     uint OutputTextureIndex;
 };
 
-ConstantBuffer<PassConstants> PassCB : register(b1);
+URootConstants(PassConstants, PassCB);
 
 // Note that the number of samples in each direction is one less than the number of sample distances.  The last
 // is the maximum distance that should be used, but whether that sample is "good" or "bad" doesn't affect the result,
@@ -46,7 +46,7 @@ void main(uint3 Gid : SV_GroupID, uint GI : SV_GroupIndex, uint3 GTid : SV_Group
 {
     Texture2D<float> Luma           = ResourceDescriptorHeap[PassCB.LumaTextureIndex];
     ByteAddressBuffer WorkQueue     = ResourceDescriptorHeap[PassCB.WorkQueueBufferIndex];
-    Buffer<uint> ColorQueue         = ResourceDescriptorHeap[PassCB.ColorQueueBufferIndex];
+    StructuredBuffer<uint> ColorQueue = ResourceDescriptorHeap[PassCB.ColorQueueBufferIndex];
 
     RWTexture2D<float3> DstColor    = ResourceDescriptorHeap[PassCB.OutputTextureIndex];
     

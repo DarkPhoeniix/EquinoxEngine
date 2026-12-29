@@ -15,11 +15,13 @@ struct PixelInput
 struct PassConstants
 {
     float3 BoxMin;
+    float _Padding0; // Vulkan push constants aren't padded to 16 bytes as in D3D12
     float3 BoxMax;
+    float _Padding1;
     float4 Color;
 };
 
-ConstantBuffer<PassConstants> PassCB : register(b1);
+URootConstants(PassConstants, PassCB);
 
 const static float3 _kBoxMin = float3(-1.0f, -1.0f, -1.0f);
 const static float3 _kBoxMax = float3(+1.0f, +1.0f, +1.0f);

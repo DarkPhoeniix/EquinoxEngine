@@ -13,11 +13,10 @@
 #endif // USE_D3D12
 
 #if USE_VULKAN
-#include "Vulkan/VkUILayer.h"
+#include "Vulkan/VulkanUILayer.h"
 #endif // USE_VULKAN
 
 #include <imgui.h>
-#include <imgui_impl_dx12.h>
 #include <imgui_impl_win32.h>
 
 namespace ui
@@ -36,7 +35,7 @@ namespace ui
 
 #if USE_VULKAN
         case rhi::BackendAPI::Vulkan:
-            uiLayer = std::make_unique<ui::VkUILayer>(device, windowHandle);
+            uiLayer = std::make_unique<ui::VulkanUILayer>(device, windowHandle);
             break;
 #endif // USE_VULKAN
 

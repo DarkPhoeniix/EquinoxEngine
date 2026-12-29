@@ -60,7 +60,7 @@ CacheGPU::DataHandle CacheGPU::GetResourcePlacement(const std::string& name)
     auto it = _placedResources.find(name);
     if (it == _placedResources.end())
     {
-        FAIL("Failed to retrieve cached data for \"{}\", resource not found", name);
+        FAIL(false, std::format("Failed to retrieve cached data for \"{}\", resource not found", name));
         return {};
     }
 

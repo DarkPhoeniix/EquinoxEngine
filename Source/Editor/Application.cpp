@@ -9,6 +9,7 @@
 #include "Renderer/Input/InputDevice.h"
 #include "Renderer/Window/Win32Window.h"
 
+#include "RHI/CommandList.h"
 #include "RHI/CommandQueue.h"
 #include "RHI/SwapChain.h"
 
@@ -54,10 +55,10 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
     return DefWindowProc(hwnd, message, wParam, lParam);
 }
 
-Application::Application(HINSTANCE hInstance)
+Application::Application(HINSTANCE hInstance, rhi::BackendAPI backend)
     : _hInstance(hInstance)
     , _currentFrame(nullptr)
-    , _device(rhi::CreateDevice(rhi::BackendAPI::D3D12))
+    , _device(rhi::CreateDevice(backend))
 {
     _frames.resize(rhi::BACK_BUFFER_COUNT);
     for (size_t i = 0; i < rhi::BACK_BUFFER_COUNT; ++i)
@@ -83,11 +84,9 @@ Application::~Application()
     _device.reset();
 }
 
-void Application::Init(HINSTANCE hInstance)
+void Application::Init(HINSTANCE hInstance, rhi::BackendAPI backend)
 {
-    logging::Logger::Init("engine.log");
-
-    _instance = new Application(hInstance);
+    _instance = new Application(hInstance, backend);
 }
 
 int Application::Run(const ApplicationConfig& config)
@@ -147,12 +146,19 @@ int Application::Run(const ApplicationConfig& config)
     _editor->AddGUIRenderPass();
 
     MSG msg = { 0 };
-    while (msg.message != WM_QUIT)
+    while (true)
     {
-        if (PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
+        // Handle everything pending before the frame: closing the window destroys it during the dispatch and posts WM_QUIT,
+        // and nothing may be rendered to it after that
+        while (msg.message != WM_QUIT && PeekMessage(&msg, 0, 0, 0, PM_REMOVE))
         {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
+        }
+
+        if (msg.message == WM_QUIT)
+        {
+            break;
         }
 
         events::InputDevice::Instance().PollEvents();
@@ -277,8 +283,10 @@ void Application::_ExecuteFrameTasks()
         if (task->GetName() == "present_pass")
         {
             _device->Present();
-            _currentFrame->SetSyncPoint(task->GetFence());
         }
         queue->Signal(fence, fence->GetValue());
+
+        // The frame is complete with its last task. Tasks submitted after the present pass also use its command lists
+        _currentFrame->SetSyncPoint(fence);
     }
 }

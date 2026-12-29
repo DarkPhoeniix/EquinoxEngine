@@ -1,9 +1,11 @@
 #pragma once
 
-#include "CommandList.h"
 #include "Descriptor.h"
-#include "DescriptorHeap.h"
 #include "ResourceCommon.h"
+
+#include <memory>
+#include <string>
+#include <vector>
 
 namespace tracking
 {
@@ -12,7 +14,11 @@ namespace tracking
 
 namespace rhi
 {
+    enum class CommandListType : uint8_t;
+    enum class DescriptorHeapType : uint8_t;
+
     class CommandListPool;
+    class CommandList;
     class CommandQueue;
     class CommandSignature;
     class PipelineState;
@@ -105,7 +111,7 @@ namespace rhi
         virtual void BindSwapChain(SwapChain* swapChain) = 0;
 
         // Retrieves the command queue for the specified command list type
-        virtual CommandQueue* GetQueue(rhi::CommandListType type) = 0;
+        CommandQueue* GetQueue(CommandListType type);
         // Convenience methods for retrieving specific command queues
         // Get the graphics command queue, used for rendering operations
         virtual CommandQueue* GetGraphicsQueue() = 0;

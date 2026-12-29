@@ -46,7 +46,7 @@ namespace render
 				.AOTargetIndex = context.GetBindlessIndex(_data.AOTarget, rhi::ResourceViewType::SRV),
 				.HDRTargetIndex = context.GetBindlessIndex(_data.HDRTarget, rhi::ResourceViewType::UAV)
 			};
-			commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+			commandList->SetComputeCBV(0, context.GetFrameBuffer());
 			commandList->SetComputeConstants(1, 2, &passCB);
 
 			XMUINT2 viewportSize = _camera->GetSize();

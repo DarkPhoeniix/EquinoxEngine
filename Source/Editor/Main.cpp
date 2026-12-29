@@ -17,17 +17,19 @@ int CALLBACK wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE /*hPrevInstan
 
     SetWorkingPath();
 
-    {
-        Application::Init(hInstance);
+    logging::Logger::Init("engine.log");
 
+    {
         ApplicationConfig config = 
         { 
-            .WindowWidth = 1280, 
-            .WindowHeight = 720, 
+            .WindowWidth = 1600, 
+            .WindowHeight = 900, 
             .Name = L"Equinox Engine", 
             .VSync = false 
         };
         ParseCommandLine(config, lpCmdLine);
+
+        Application::Init(hInstance, config.Backend);
 
         retCode = Application::Instance()->Run(config);
 
@@ -91,6 +93,21 @@ void ParseCommandLine(ApplicationConfig& config, PWSTR lpCmdLine)
         else if (key == L"-scene" && !value.empty())
         {
             config.ScenePath = value;
+        }
+        else if (key == L"-backend")
+        {
+            if (_wcsicmp(value.c_str(), L"d3d12") == 0)
+            {
+                config.Backend = rhi::BackendAPI::D3D12;
+            }
+            else if (_wcsicmp(value.c_str(), L"vulkan") == 0)
+            {
+                config.Backend = rhi::BackendAPI::Vulkan;
+            }
+            else
+            {
+                LOG_WARNING("Unknown backend '{}', the default one is used. Supported values: d3d12, vulkan", std::string(value.begin(), value.end()));
+            }
         }
         else if (key == L"-vsync")
         {

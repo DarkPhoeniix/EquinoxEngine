@@ -76,7 +76,7 @@ namespace render
 				.AverageLuminanceBufferIndex = context.GetBindlessIndex(_data.AverageLuminance, rhi::ResourceViewType::SRV),
 				.TargetTextureIndex = context.GetBindlessIndex(_data.Target, rhi::ResourceViewType::UAV),
 			};
-			commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+			commandList->SetComputeCBV(0, context.GetFrameBuffer());
 			commandList->SetComputeConstants(1, 6, &constants);
 
 			// Execute

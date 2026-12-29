@@ -7,6 +7,8 @@
 #include "RenderGraph/RenderContext.h"
 #include "RenderGraph/RenderPassBuilder.h"
 
+#include "RHI/ResourceBarrier.h"
+
 namespace render
 {
     namespace
@@ -73,7 +75,7 @@ namespace render
                     .OutputTextureIndex = context.GetBindlessIndex(_data.BloomMips[0], rhi::ResourceViewType::UAV),
                     .Gamma = RenderSettings::ToneMapping().Gamma 
                 };
-                commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+                commandList->SetComputeCBV(0, context.GetFrameBuffer());
                 commandList->SetComputeConstants(1, 3, &passCB);
 
                 std::uint32_t xThreadGroups = (std::uint32_t)std::ceilf(bloomTarget->GetWidth() / 16.0f);
@@ -84,7 +86,12 @@ namespace render
 
             for (std::uint32_t mip = 0; mip < _mipCount - 1; ++mip)
             {
+                std::shared_ptr<rhi::Texture> source = context.GetTexture(_data.BloomMips[mip]);
                 std::shared_ptr<rhi::Texture> bloomBTarget = context.GetTexture(_data.BloomMips[mip + 1]);
+
+                // The render graph keeps all mips writable during the pass, but this one was just written and is sampled now
+                rhi::TextureBarrier readBarrier = { source, rhi::ResourceState::UnorderedAccess, rhi::ResourceState::AllShaderResource };
+                commandList->TransitionBarriers({ readBarrier });
 
                 PassConstants passCB =
                 { 
@@ -92,12 +99,15 @@ namespace render
                     .OutputTextureIndex = context.GetBindlessIndex(_data.BloomMips[mip + 1], rhi::ResourceViewType::UAV),
                     .Gamma = RenderSettings::ToneMapping().Gamma 
                 };
-                commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+                commandList->SetComputeCBV(0, context.GetFrameBuffer());
                 commandList->SetComputeConstants(1, 3, &passCB);
 
                 std::uint32_t xThreadGroups = (std::uint32_t)std::ceilf(bloomBTarget->GetWidth() / 16.0f);
                 std::uint32_t yThreadGroups = (std::uint32_t)std::ceilf(bloomBTarget->GetHeight() / 16.0f);
                 commandList->Dispatch(xThreadGroups, yThreadGroups, 1);
+
+                rhi::TextureBarrier writeBarrier = { source, rhi::ResourceState::AllShaderResource, rhi::ResourceState::UnorderedAccess };
+                commandList->TransitionBarriers({ writeBarrier });
             }
         }
 

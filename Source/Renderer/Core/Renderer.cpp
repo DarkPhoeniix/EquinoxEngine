@@ -67,6 +67,7 @@ namespace
 {
     constexpr char DEFAULT_SCENE_PATH[] = "Assets\\Sponza\\Sponza.scene";
 
+
     void CheckLightsNum(std::shared_ptr<scene::Entity> node, uint32_t& lightsNum)
     {
         if (node->GetComponentAs<scene::Light>("Light"))
@@ -915,7 +916,7 @@ namespace render
             {
                 _renderGraph->AddPass(std::make_shared<DebugNormalViewPass>(_device, _scene, _cameraComponent.get()));
             }
-            else if (RenderSettings::DebugView().ShowSSAO)
+            else if (RenderSettings::DebugView().ShowSSAO && RenderSettings::UseSSAO())
             {
                 _renderGraph->AddPass(std::make_shared<DebugSSAOViewPass>(_device, _scene, _cameraComponent.get()));
             }

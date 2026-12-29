@@ -18,6 +18,9 @@ namespace render
 		// TODO: move to parameters
 		constexpr std::uint32_t kKernelSize = 16;
 
+		// Fixed, so that the image does not change between runs and can be compared between backends
+		constexpr std::uint32_t kRandomSeed = 0x5EED;
+
 		struct PassConstants
 		{
 			std::uint32_t KernelSize;
@@ -48,8 +51,7 @@ namespace render
 			.Stride = sizeof(XMVECTOR),
 			.Usage = rhi::ResourceUsage::Upload
 		};
-		std::random_device rd;
-		std::mt19937 gen(rd());
+		std::mt19937 gen(kRandomSeed);
 		std::uniform_real_distribution<> dis(0.0, 1.0);
 
 		std::vector<XMVECTOR> noiseData(64);
@@ -125,7 +127,7 @@ namespace render
 				.NormalMapTextureIndex = context.GetBindlessIndex(_data.NormalRoughness, rhi::ResourceViewType::SRV),
 				.AmbientOcclusionTextureIndex = context.GetBindlessIndex(_data.AOTarget, rhi::ResourceViewType::UAV)
 			};
-			commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+			commandList->SetComputeCBV(0, context.GetFrameBuffer());
 			commandList->SetComputeConstants(1, 8, &passCB);
 
 			XMUINT2 viewportSize = _camera->GetSize();

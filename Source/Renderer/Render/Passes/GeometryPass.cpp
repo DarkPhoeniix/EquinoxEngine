@@ -129,7 +129,7 @@ namespace render
 		commandList->SetViewport(_camera->GetViewport(), _camera->GetScissorRectangle());
 		commandList->SetRenderTargets({ albedoMetallicHandle, normalRoughnessHandle, emissionHandle }, &depthHandle);
 
-		commandList->SetGraphicsCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+		commandList->SetGraphicsCBV(0, context.GetFrameBuffer());
 	}
 
 	void GeometryPass::_CullPassEntities(std::vector<std::shared_ptr<scene::Entity>>& entities)
@@ -161,7 +161,7 @@ namespace render
 					{
 						.InstanceIndex = entity->GetInstanceID()
 					};
-					commandList->SetGraphicsConstants(1, sizeof(PassConstants), &passConstants);
+					commandList->SetGraphicsConstants(1, sizeof(PassConstants) / sizeof(std::uint32_t), &passConstants);
 
 					commandList->SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 					commandList->SetVertexBuffer(0, mesh->VertexBufferView);

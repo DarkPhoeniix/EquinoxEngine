@@ -48,7 +48,7 @@ namespace render
                 .HDRTextureIndex = context.GetBindlessIndex(_data.HDRTarget, rhi::ResourceViewType::UAV),
                 .BloomIntensity = RenderSettings::Bloom().Intensity 
             };
-            commandList->SetComputeCBV(0, context.GetFrameBuffer()->GetVirtualAddress());
+            commandList->SetComputeCBV(0, context.GetFrameBuffer());
             commandList->SetComputeConstants(1, 3, &passCB);
 
             DirectX::XMUINT2 viewportSize = _camera->GetSize();
